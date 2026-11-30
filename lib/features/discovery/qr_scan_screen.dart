@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../core/deeplinks/open.dart';
+import '../../core/deeplinks/providers.dart';
 import '../../core/discovery/discovery_provider.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/pairing_service.dart';
@@ -41,6 +44,27 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     super.dispose();
   }
 
+  // Returned by [_deepLinkNotice] when the code was a link this app opened.
+  static const _handled = '';
+
+  /// A scanned `agentmux://` link that is not a pairing code is a deep link:
+  /// open it when this app has the place, otherwise say why not and what would
+  /// work. Null when the code is not a deep link at all.
+  Future<String?> _deepLinkNotice(String raw) async {
+    if (!raw.trim().startsWith('agentmux://')) return null;
+    final opener = await ref.read(deepLinkOpenerProvider.future);
+    switch (opener.open(raw)) {
+      case DeepLinkOpened(:final location):
+        if (!mounted) return _handled;
+        final router = GoRouter.of(context);
+        Navigator.of(context).pop();
+        router.go(location);
+        return _handled;
+      case DeepLinkRefused(:final message):
+        return message;
+    }
+  }
+
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_connecting) return;
 
@@ -51,8 +75,10 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
 
     final parsed = parseScannedCode(raw);
     if (parsed == null) {
+      final notice = await _deepLinkNotice(raw);
+      if (!mounted || notice == _handled) return;
       setState(() {
-        _error = 'That QR code isn\'t a valid AgentMux pairing code.';
+        _error = notice ?? 'That QR code isn\'t a valid AgentMux pairing code.';
       });
       return;
     }
@@ -82,9 +108,10 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (mounted) {
         setState(() {
           _connecting = false;
-          _error = e is PairingException
-              ? e.message
-              : 'Could not connect — check the code and try again.';
+          _error =
+              e is PairingException
+                  ? e.message
+                  : 'Could not connect — check the code and try again.';
         });
         await _controller.start();
       }
@@ -94,32 +121,33 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBarInset(child: AppBar(
-        title: const Text('Scan QR code'),
-        actions: [
-          IconButton(
-            icon: ValueListenableBuilder(
-              valueListenable: _controller,
-              builder: (context, state, child) {
-                return switch (state.torchState) {
-                  TorchState.on => const Icon(Icons.flash_on),
-                  TorchState.off => const Icon(Icons.flash_off),
-                  TorchState.auto => const Icon(Icons.flash_auto),
-                  TorchState.unavailable => const Icon(Icons.flash_off),
-                };
-              },
+      appBar: AppBarInset(
+        child: AppBar(
+          title: const Text('Scan QR code'),
+          actions: [
+            IconButton(
+              icon: ValueListenableBuilder(
+                valueListenable: _controller,
+                builder: (context, state, child) {
+                  return switch (state.torchState) {
+                    TorchState.on => const Icon(Icons.flash_on),
+                    TorchState.off => const Icon(Icons.flash_off),
+                    TorchState.auto => const Icon(Icons.flash_auto),
+                    TorchState.unavailable => const Icon(Icons.flash_off),
+                  };
+                },
+              ),
+              onPressed: () => _controller.toggleTorch(),
             ),
-            onPressed: () => _controller.toggleTorch(),
-          ),
-        ],
-      )),
+          ],
+        ),
+      ),
       body: Stack(
         children: [
           MobileScanner(
             controller: _controller,
             onDetect: _onDetect,
-            errorBuilder: (context, error) =>
-                _CameraErrorView(error: error),
+            errorBuilder: (context, error) => _CameraErrorView(error: error),
           ),
           Align(
             alignment: Alignment.bottomCenter,
@@ -148,7 +176,9 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       textAlign: TextAlign.center,
                       // The camera view is always dark: the dark mode's red.
                       style: TextStyle(
-                          color: AppPalette.dark.error, fontSize: 13),
+                        color: AppPalette.dark.error,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                   if (_connecting) ...[
@@ -157,7 +187,9 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     ),
                   ],
                 ],
@@ -199,8 +231,8 @@ class _CameraErrorView extends StatelessWidget {
 /// Opens the scanner; completes with the new pairing when a pair code was
 /// scanned, null otherwise.
 Future<PairedHost?> showQrScanScreen(BuildContext context) async {
-  final result = await Navigator.of(context).push<Object?>(
-    MaterialPageRoute(builder: (_) => const QrScanScreen()),
-  );
+  final result = await Navigator.of(
+    context,
+  ).push<Object?>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
   return result is PairedHost ? result : null;
 }
