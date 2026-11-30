@@ -33,6 +33,11 @@ jobs:
       - name: Test
         run: flutter test
 
+      # The deep-link registry and its conformance file are copies of the
+      # agentmux repository's, at the commit in assets/deeplinks/PIN.
+      - name: Deep-link copies match their pinned agentmux commit
+        run: scripts/sync-deeplinks.sh --check
+
       # Catches malformed XML in the platform manifests — specifically a
       # literal "--" inside a comment, which is invalid per the XML spec and
       # has now shipped twice in this repo undetected: once in
