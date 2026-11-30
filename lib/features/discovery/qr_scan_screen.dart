@@ -52,7 +52,12 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   /// work. Null when the code is not a deep link at all.
   Future<String?> _deepLinkNotice(String raw) async {
     if (!raw.trim().startsWith('agentmux://')) return null;
-    final opener = await ref.read(deepLinkOpenerProvider.future);
+    final DeepLinkOpener opener;
+    try {
+      opener = await ref.read(deepLinkOpenerProvider.future);
+    } catch (_) {
+      return 'This app could not read that link.';
+    }
     switch (opener.open(raw)) {
       case DeepLinkOpened(:final location):
         if (!mounted) return _handled;
@@ -75,9 +80,14 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
 
     final parsed = parseScannedCode(raw);
     if (parsed == null) {
+      // Hold the guard across the await, so a second detection of the same
+      // code cannot open the link (and pop this screen) twice. It stays held
+      // once the link opened: the screen is on its way out.
+      _connecting = true;
       final notice = await _deepLinkNotice(raw);
       if (!mounted || notice == _handled) return;
       setState(() {
+        _connecting = false;
         _error = notice ?? 'That QR code isn\'t a valid AgentMux pairing code.';
       });
       return;
