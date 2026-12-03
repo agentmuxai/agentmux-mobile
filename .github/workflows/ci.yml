@@ -38,6 +38,11 @@ jobs:
       - name: Deep-link copies match their pinned agentmux commit
         run: scripts/sync-deeplinks.sh --check
 
+      # The app icon is drawn from one source (assets/icon/agentmux-mark.svg) for iOS, Android and the welcome
+      # screen; a hand-edited or stale icon file fails here.
+      - name: App icons match their source
+        run: node scripts/gen-mobile-icons.mjs --check
+
       # Catches malformed XML in the platform manifests — specifically a
       # literal "--" inside a comment, which is invalid per the XML spec and
       # has now shipped twice in this repo undetected: once in

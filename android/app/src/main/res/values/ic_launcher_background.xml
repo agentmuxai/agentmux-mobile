@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/gen-mobile-icons.mjs; do not edit by hand. -->
+<resources>
+    <color name="ic_launcher_background">#C9D2F5</color>
+</resources>

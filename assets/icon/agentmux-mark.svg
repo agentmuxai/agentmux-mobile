@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>AgentMux mark: four blocks edge to edge on a 512 unit grid</title>
+  <!-- The one source of every mobile icon (scripts/gen-mobile-icons.mjs): four flat blocks whose outer edges are multiples of 32 units. The colours, the plate under the mark and its size are the generator's; the fill here is the light icon's. -->
+  <rect x="0" y="0" width="512" height="96" fill="#2b3a8a"/>
+  <rect x="0" y="160" width="224" height="352" fill="#2b3a8a"/>
+  <rect x="288" y="160" width="224" height="128" fill="#2b3a8a"/>
+  <rect x="288" y="384" width="224" height="128" fill="#2b3a8a"/>
+</svg>
