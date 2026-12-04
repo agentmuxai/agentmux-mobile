@@ -16,6 +16,7 @@
 //            layer and a one-colour monochrome layer for themed icons (vector drawables, 108 dp), the square mark inside
 //            the 66 dp safe circle (side 66 / sqrt 2 = 46.7 dp); and the legacy mipmap PNGs for Android before 8.
 //   App      assets/icon/icon.png (1024 px, opaque): the mark the welcome screen draws as the app icon.
+//   Launch   ios/Runner/Assets.xcassets/LaunchImage.imageset: the mark alone, transparent around it, at 1x, 2x and 3x.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -37,6 +38,10 @@ export const IOS_MARK = 0.62;
 /** Android adaptive layers are 108 dp; the safe zone is a circle of 66 dp, so the square mark is at most 66 / sqrt 2. */
 export const LAYER_DP = 108;
 export const MARK_DP = 66 / Math.SQRT2;
+/** The iOS launch picture: 160 pt square, the mark 112 pt in the desktop's blue (the launch background colour is the catalog's). */
+export const LAUNCH_PT = 160;
+export const LAUNCH_MARK_PT = 112;
+export const LAUNCH_MARK = [0x6b, 0x82, 0xde];
 
 /** The `<rect>`s of the mark SVG, on the 448 grid: `{ x, y, w, h }`. */
 export function readRects(svgText) {
@@ -263,6 +268,16 @@ export function outputs(root = ROOT) {
     for (const [density, size] of Object.entries(ANDROID_LEGACY)) png(`${res}/mipmap-${density}/ic_launcher.png`, drawIcon(rects, size, LAVENDER, NAVY, IOS_MARK, 0.2237), true);
 
     png("assets/icon/icon.png", drawIcon(rects, 1024, LAVENDER, NAVY), false);
+
+    // The iOS launch screen's picture: the mark alone (transparent around it) over the launch background colour, in the
+    // desktop's blue. 160 pt square at 1x, 2x and 3x, the mark 112 pt: 8 px a 32 unit step at 1x, so every edge is a whole pixel.
+    const launch = "ios/Runner/Assets.xcassets/LaunchImage.imageset";
+    for (const [scale, suffix] of [[1, ""], [2, "@2x"], [3, "@3x"]]) {
+        const c = canvas(LAUNCH_PT * scale, LAUNCH_PT * scale);
+        const side = LAUNCH_MARK_PT * scale;
+        drawMark(c, rects, (c.w - side) / 2, (c.h - side) / 2, side, LAUNCH_MARK);
+        png(`${launch}/LaunchImage${suffix}.png`, c, true);
+    }
     return out;
 }
 
