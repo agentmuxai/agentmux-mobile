@@ -47,6 +47,9 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: read
+
 jobs:
   build-and-upload:
     name: Build signed IPA & upload to TestFlight
