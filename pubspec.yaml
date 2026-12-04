@@ -80,17 +80,8 @@ flutter:
     - assets/deeplinks/destinations.json
     - assets/icon/icon.png
 
-# Source: assets/icon/agentmux-icon-mono.svg, AgentMux's main icon (variant 1: mono on a dark tile,
-# square corners, flat colour, the same icon in the desktop app and the cloud console), rendered to
-# assets/icon/icon.png (1024 px, opaque). The platform sizes (ios/.../AppIcon.appiconset, the Android
-# mipmaps, the launch image) are that picture at each size. Regenerate with `dart run flutter_launcher_icons`
-# after replacing icon.png, and redraw the launch image by hand. There is no light alternate here: only a
-# platform that switches the icon with the theme by itself would use one.
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: "assets/icon/icon.png"
-  # The source has an alpha channel (RGBA); Apple rejects any transparency
-  # in the App Store icon, so this flattens it onto an opaque background
-  # for iOS specifically. Android's adaptive/legacy icons keep the alpha.
-  remove_alpha_ios: true
+# The app icon (style 8: navy blocks on lavender) is drawn by scripts/gen-mobile-icons.mjs from the one source,
+# assets/icon/agentmux-mark.svg: the iOS pictures (light, dark, tinted: three 1024 px, no alpha), the Android adaptive
+# icon (background colour, foreground and monochrome vector layers) and its legacy mipmaps, and assets/icon/icon.png
+# (the welcome screen's mark). Regenerate with `node scripts/gen-mobile-icons.mjs`; CI runs it with `--check`.
+# flutter_launcher_icons is not used for the icon any more (it wrote one flat picture per size and no variants).

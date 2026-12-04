@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The adaptive icon's themed layer: the mark in one colour, which the system tints. Written by scripts/gen-mobile-icons.mjs from assets/icon/agentmux-mark.svg; do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M30.665,30.665h46.669v8.75h-46.669z" />
+    <path android:fillColor="#FF000000" android:pathData="M30.665,45.25h20.418v32.085h-20.418z" />
+    <path android:fillColor="#FF000000" android:pathData="M56.917,45.25h20.418v11.667h-20.418z" />
+    <path android:fillColor="#FF000000" android:pathData="M56.917,65.667h20.418v11.667h-20.418z" />
+</vector>
