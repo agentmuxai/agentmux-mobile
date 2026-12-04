@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Every raster and layer of the mobile app icon, drawn from one source, assets/icon/agentmux-mark.svg (four flat
-// blocks on a 512 unit grid), so the platforms cannot drift:
+// blocks on a 448 unit grid), so the platforms cannot drift:
 //
 //   node scripts/gen-mobile-icons.mjs           write every file
 //   node scripts/gen-mobile-icons.mjs --check   fail if a committed file isn't what this would write
@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const GRID = 512;
+const GRID = 448;
 
 export const LAVENDER = [0xc9, 0xd2, 0xf5];
 export const NAVY = [0x2b, 0x3a, 0x8a];
@@ -38,7 +38,7 @@ export const IOS_MARK = 0.62;
 export const LAYER_DP = 108;
 export const MARK_DP = 66 / Math.SQRT2;
 
-/** The `<rect>`s of the mark SVG, on the 512 grid: `{ x, y, w, h }`. */
+/** The `<rect>`s of the mark SVG, on the 448 grid: `{ x, y, w, h }`. */
 export function readRects(svgText) {
     const rects = [];
     for (const m of svgText.matchAll(/<rect\b([^>]*)\/>/g)) {
