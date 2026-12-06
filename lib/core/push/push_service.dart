@@ -83,6 +83,8 @@ class PushState {
       );
 }
 
+const _notReadMessage = 'Could not read your notification settings. Try again when you are online.';
+
 String _why(Object e) {
   if (e is DioException) {
     final code = e.response?.statusCode;
@@ -98,6 +100,12 @@ String _why(Object e) {
 /// controls. Everything the person sees about it is in [PushState].
 class PushController extends Notifier<PushState> {
   StreamSubscription<PushToken>? _refreshes;
+
+  /// Whether [PushState.prefs] came from the service. A write replaces the
+  /// whole set, so nothing is written until they have been read: otherwise a
+  /// failed read would be followed by a write of the defaults over the person's
+  /// real settings.
+  bool _prefsLoaded = false;
 
   PushPlatform get _platform => ref.read(pushPlatformProvider);
   PushKeyStore get _keys => ref.read(pushKeyStoreProvider);
@@ -225,6 +233,13 @@ class PushController extends Notifier<PushState> {
 
   /// Replaces the account's controls. Shown at once, put back when it fails.
   Future<void> setPrefs(PushPrefs prefs) async {
+    // `prefs` was built from what the screen showed; when that was not the
+    // service's, read first and ask the person to try again.
+    if (!_prefsLoaded) {
+      await _readPrefs();
+      if (!_prefsLoaded) state = state.copyWith(error: _notReadMessage);
+      return;
+    }
     final was = state.prefs;
     state = state.copyWith(prefs: prefs, clearError: true);
     try {
@@ -234,17 +249,30 @@ class PushController extends Notifier<PushState> {
     }
   }
 
-  Future<void> muteAgent(String agentId) {
+  Future<void> muteAgent(String agentId) async {
+    if (!await _ensurePrefs()) return;
     final id = agentId.toLowerCase();
-    if (state.prefs.mutedAgents.contains(id)) return Future.value();
-    return setPrefs(state.prefs.copyWith(mutedAgents: [...state.prefs.mutedAgents, id]..sort()));
+    if (state.prefs.mutedAgents.contains(id)) return;
+    await setPrefs(state.prefs.copyWith(mutedAgents: [...state.prefs.mutedAgents, id]..sort()));
   }
 
-  Future<void> unmuteAgent(String agentId) => setPrefs(
-        state.prefs.copyWith(
-          mutedAgents: state.prefs.mutedAgents.where((a) => a != agentId.toLowerCase()).toList(),
-        ),
-      );
+  Future<void> unmuteAgent(String agentId) async {
+    if (!await _ensurePrefs()) return;
+    await setPrefs(
+      state.prefs.copyWith(
+        mutedAgents: state.prefs.mutedAgents.where((a) => a != agentId.toLowerCase()).toList(),
+      ),
+    );
+  }
+
+  /// True when the shown preferences are the service's, reading them first
+  /// when they were not (and saying so when that fails).
+  Future<bool> _ensurePrefs() async {
+    if (!_prefsLoaded) await _readPrefs();
+    if (_prefsLoaded) return true;
+    state = state.copyWith(error: _notReadMessage);
+    return false;
+  }
 
   Future<void> _register(PushToken token, PushDeviceFacts facts) async {
     final identity = await _keys.identity();
@@ -277,15 +305,25 @@ class PushController extends Notifier<PushState> {
   }
 
   Future<void> _readControls() async {
+    await _readPrefs();
     try {
-      final prefs = await _api.getPrefs();
       final devices = await _api.listDevices();
       final id = await _keys.deviceId();
       final mine = devices.where((d) => d.deviceId == id);
-      state = state.copyWith(prefs: prefs, deviceEnabled: mine.isEmpty ? true : mine.first.enabled);
+      state = state.copyWith(deviceEnabled: mine.isEmpty ? true : mine.first.enabled);
     } catch (e) {
-      // The controls keep what they had; the phone is registered all the same.
-      debugPrint('push: reading the controls failed: $e');
+      // This phone's own switch keeps what it had.
+      debugPrint('push: reading the phone list failed: $e');
+    }
+  }
+
+  /// Reads the account's preferences; [_prefsLoaded] says whether it worked.
+  Future<void> _readPrefs() async {
+    try {
+      state = state.copyWith(prefs: await _api.getPrefs());
+      _prefsLoaded = true;
+    } catch (e) {
+      debugPrint('push: reading the preferences failed: $e');
     }
   }
 
@@ -293,6 +331,7 @@ class PushController extends Notifier<PushState> {
     // Not awaited: stopping the listener has nothing to wait for.
     unawaited(_refreshes?.cancel());
     _refreshes = null;
+    _prefsLoaded = false;
     // Each step on its own: a key store that fails must not keep the person
     // signed in, or leave the rest of the cleanup undone.
     for (final step in <Future<void> Function()>[

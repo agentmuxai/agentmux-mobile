@@ -24,12 +24,7 @@ void main() {
       expect(p.urgentBreaksQuiet, isTrue);
       expect(p.quiet, const QuietHours(start: '22:30', end: '06:45', tz: 'Europe/Paris'));
       expect(p.mutedAgents, ['a', 'b']);
-      expect(p.toJson(), {
-        'enabled': false,
-        'urgent_breaks_quiet': true,
-        'quiet': {'start': '22:30', 'end': '06:45', 'tz': 'Europe/Paris'},
-        'muted_agents': ['a', 'b'],
-      });
+      expect(p.toJson(), json);
     });
 
     test('a bare answer gives the defaults', () {
@@ -37,6 +32,28 @@ void main() {
       expect(p, const PushPrefs());
       expect(p.enabled, isTrue);
       expect(p.quiet, isNull);
+    });
+
+    test('fields the app does not edit survive a read, a change and a write', () {
+      final read = PushPrefs.fromJson({
+        'enabled': true,
+        'urgent_breaks_quiet': false,
+        'quiet': null,
+        'muted_agents': <String>[],
+        'ping_phone': true,
+        'ping_wait_s': 60,
+        'future_field': 'kept',
+      });
+      final changed = read.copyWith(enabled: false, mutedAgents: ['a']);
+      final body = changed.toJson();
+      expect(body['ping_phone'], isTrue);
+      expect(body['ping_wait_s'], 60);
+      expect(body['future_field'], 'kept');
+      expect(body['enabled'], isFalse);
+      expect(body['muted_agents'], ['a']);
+      expect(PushPrefs.fromJson(body), changed);
+      expect(read == read.copyWith(), isTrue);
+      expect(read == PushPrefs.fromJson({...read.toJson(), 'ping_wait_s': 61}), isFalse);
     });
 
     test('copyWith can clear the quiet hours', () {

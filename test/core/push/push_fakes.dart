@@ -50,11 +50,15 @@ InboxItem inboxItem(String id, int at, {PushItemState state = PushItemState.sent
 class FakePushApi implements PushApi {
   final log = <String>[];
   final registrations = <PushRegistration>[];
+
+  /// The body of every write of the preferences, as sent.
+  final puts = <Map<String, dynamic>>[];
   var prefs = const PushPrefs();
   var devices = <PushDeviceInfo>[];
   var inbox = <InboxItem>[];
   Object? failWith;
   Object? failRegisterWith;
+  Object? failGetPrefsWith;
   Completer<void>? holdDelete;
 
   void _maybeFail() {
@@ -92,6 +96,8 @@ class FakePushApi implements PushApi {
   @override
   Future<PushPrefs> getPrefs() async {
     log.add('get-prefs');
+    final e = failGetPrefsWith;
+    if (e != null) throw e;
     return prefs;
   }
 
@@ -99,6 +105,7 @@ class FakePushApi implements PushApi {
   Future<PushPrefs> putPrefs(PushPrefs p) async {
     log.add('put-prefs');
     _maybeFail();
+    puts.add(p.toJson());
     return prefs = p;
   }
 

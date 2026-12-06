@@ -268,6 +268,57 @@ void main() {
       expect(r.state.deviceEnabled, isFalse);
     });
 
+    test('nothing is written until the preferences were read; a successful retry unlocks writes', () async {
+      final r = Rig();
+      r.api.prefs = const PushPrefs(
+        urgentBreaksQuiet: true,
+        quiet: QuietHours(start: '23:00', end: '06:00', tz: 'Europe/Paris'),
+        mutedAgents: ['zed'],
+      );
+      r.api.failGetPrefsWith = offline();
+      await r.push.enable();
+      // The phone is on, but what it shows is not the account's settings.
+      expect(r.state.status, PushStatus.on);
+      await r.push.setPrefs(r.state.prefs.copyWith(enabled: false));
+      await r.push.muteAgent('alpha');
+      await r.push.unmuteAgent('zed');
+      expect(r.api.puts, isEmpty);
+      expect(r.state.error, contains('Could not read your notification settings'));
+      // Online again: a mute reads the real settings first and then goes through
+      // on top of them; a settings change built from the stale screen only
+      // reads (and the screen then shows the real settings).
+      r.api.failGetPrefsWith = null;
+      await r.push.setPrefs(r.state.prefs.copyWith(enabled: false));
+      expect(r.api.puts, isEmpty);
+      expect(r.state.prefs.mutedAgents, ['zed']);
+      expect(r.state.prefs.quiet?.tz, 'Europe/Paris');
+      await r.push.muteAgent('alpha');
+      expect(r.api.puts.single['muted_agents'], ['alpha', 'zed']);
+      expect(r.api.puts.single['urgent_breaks_quiet'], isTrue);
+      expect((r.api.puts.single['quiet'] as Map)['start'], '23:00');
+    });
+
+    test('a change writes back the fields the app does not edit, untouched', () async {
+      final r = Rig();
+      r.api.prefs = PushPrefs.fromJson(const {
+        'enabled': true,
+        'ping_phone': true,
+        'ping_wait_s': 45,
+        'a_later_field': {
+          'x': [1, 2],
+        },
+      });
+      await r.push.enable();
+      await r.push.setPrefs(r.state.prefs.copyWith(enabled: false));
+      final sent = r.api.puts.single;
+      expect(sent['enabled'], isFalse);
+      expect(sent['ping_phone'], isTrue);
+      expect(sent['ping_wait_s'], 45);
+      expect(sent['a_later_field'], {
+        'x': [1, 2],
+      });
+    });
+
     test('muting an agent adds it once, in order, and unmuting takes it out', () async {
       final r = Rig();
       await r.push.enable();

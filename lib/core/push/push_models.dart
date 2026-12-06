@@ -11,7 +11,13 @@ class PushPrefs {
     this.urgentBreaksQuiet = false,
     this.quiet,
     this.mutedAgents = const [],
+    this.extra = const {},
   });
+
+  /// The fields this app edits. Every other field the service holds (and any it
+  /// adds later) is kept in [extra] and sent back unchanged, because a write
+  /// replaces the whole set.
+  static const _known = {'enabled', 'urgent_breaks_quiet', 'quiet', 'muted_agents'};
 
   factory PushPrefs.fromJson(Map<String, dynamic> json) {
     final quiet = json['quiet'];
@@ -21,6 +27,10 @@ class PushPrefs {
       urgentBreaksQuiet: json['urgent_breaks_quiet'] == true,
       quiet: quiet is Map<String, dynamic> ? QuietHours.fromJson(quiet) : null,
       mutedAgents: muted is List ? muted.whereType<String>().toList() : const [],
+      extra: {
+        for (final e in json.entries)
+          if (!_known.contains(e.key)) e.key: e.value,
+      },
     );
   }
 
@@ -28,6 +38,9 @@ class PushPrefs {
   final bool urgentBreaksQuiet;
   final QuietHours? quiet;
   final List<String> mutedAgents;
+
+  /// Fields of the service's preferences this app does not edit.
+  final Map<String, dynamic> extra;
 
   PushPrefs copyWith({
     bool? enabled,
@@ -41,10 +54,13 @@ class PushPrefs {
         urgentBreaksQuiet: urgentBreaksQuiet ?? this.urgentBreaksQuiet,
         quiet: clearQuiet ? null : (quiet ?? this.quiet),
         mutedAgents: mutedAgents ?? this.mutedAgents,
+        extra: extra,
       );
 
-  /// The body of a replacement of the whole preferences.
+  /// The body of a replacement of the whole preferences: the fields this app
+  /// edits, over everything else as it was read.
   Map<String, dynamic> toJson() => {
+        ...extra,
         'enabled': enabled,
         'urgent_breaks_quiet': urgentBreaksQuiet,
         'quiet': quiet?.toJson(),
@@ -57,11 +73,17 @@ class PushPrefs {
       other.enabled == enabled &&
       other.urgentBreaksQuiet == urgentBreaksQuiet &&
       other.quiet == quiet &&
-      _listEq(other.mutedAgents, mutedAgents);
+      _listEq(other.mutedAgents, mutedAgents) &&
+      jsonEncode(other.extra) == jsonEncode(extra);
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, urgentBreaksQuiet, quiet, Object.hashAll(mutedAgents));
+  int get hashCode => Object.hash(
+        enabled,
+        urgentBreaksQuiet,
+        quiet,
+        Object.hashAll(mutedAgents),
+        jsonEncode(extra),
+      );
 }
 
 bool _listEq(List<String> a, List<String> b) {
