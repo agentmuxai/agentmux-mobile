@@ -9,6 +9,7 @@ import 'package:agentmux_mobile/features/notifications/history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/auth/auth_fakes.dart';
 import '../../core/push/push_fakes.dart';
@@ -83,6 +84,26 @@ void main() {
     expect(find.byType(HistoryScreen), findsNothing);
     final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
     await container.read(authProvider.notifier).signIn();
+    await _settle(tester);
+    expect(find.byType(HistoryScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a tap that arrives twice (the launch flag and the call) opens the history once', (tester) async {
+    final app = _App()..platform.launchOpen = true;
+    await app.pump(tester);
+    await _settle(tester);
+    expect(find.byType(HistoryScreen), findsOneWidget);
+    // The person goes elsewhere; the same tap arriving again does not pull them back.
+    GoRouter.of(tester.element(find.byType(HistoryScreen))).go('/settings');
+    await _settle(tester);
+    expect(find.byType(HistoryScreen), findsNothing);
+    app.platform.taps.add(null);
+    await _settle(tester);
+    expect(find.byType(HistoryScreen), findsNothing);
+    // A later tap is a new one.
+    await tester.pump(const Duration(seconds: 4));
+    app.platform.taps.add(null);
     await _settle(tester);
     expect(find.byType(HistoryScreen), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));

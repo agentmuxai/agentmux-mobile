@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -320,6 +321,12 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   /// in during this run of the app; it is not kept past it.
   bool _pendingOpen = false;
 
+  /// A tap can reach the app twice, as the launch flag and as a call (iOS does
+  /// both when the app has a handler by then). Requests within this window of
+  /// the last one are the same tap.
+  static const _sameTap = Duration(seconds: 3);
+  DateTime? _lastRequestAt;
+
   @override
   void initState() {
     super.initState();
@@ -337,6 +344,10 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   }
 
   void _requestOpen() {
+    final now = clock.now();
+    final last = _lastRequestAt;
+    if (last != null && now.difference(last) < _sameTap) return;
+    _lastRequestAt = now;
     _pendingOpen = true;
     _applyPendingOpen();
   }

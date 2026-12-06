@@ -302,8 +302,8 @@ void main() {
       final r = Rig();
       r.api.prefs = PushPrefs.fromJson(const {
         'enabled': true,
-        'ping_phone': true,
-        'ping_wait_s': 45,
+        'other_flag': true,
+        'other_number': 45,
         'a_later_field': {
           'x': [1, 2],
         },
@@ -312,8 +312,8 @@ void main() {
       await r.push.setPrefs(r.state.prefs.copyWith(enabled: false));
       final sent = r.api.puts.single;
       expect(sent['enabled'], isFalse);
-      expect(sent['ping_phone'], isTrue);
-      expect(sent['ping_wait_s'], 45);
+      expect(sent['other_flag'], isTrue);
+      expect(sent['other_number'], 45);
       expect(sent['a_later_field'], {
         'x': [1, 2],
       });

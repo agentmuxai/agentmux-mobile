@@ -77,7 +77,10 @@ import UserNotifications
 final class PushBridge {
   private var channel: FlutterMethodChannel?
   private var lastToken: String?
-  private var openedBeforeAttached = false
+  // Set by every tap and cleared only when Dart asks (takeLaunchOpen): a tap
+  // that arrives before Dart has a handler is not lost. A tap also goes to the
+  // handler when there is one; Dart counts the two as one open.
+  private var openedPending = false
 
   func attach(_ messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
@@ -108,11 +111,8 @@ final class PushBridge {
   }
 
   func opened() {
-    if let channel = channel {
-      channel.invokeMethod("opened", arguments: nil)
-    } else {
-      openedBeforeAttached = true
-    }
+    openedPending = true
+    channel?.invokeMethod("opened", arguments: nil)
   }
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
@@ -131,8 +131,8 @@ final class PushBridge {
       if lastToken == nil { registerIfAuthorized() }
       result(lastToken)
     case "takeLaunchOpen":
-      let was = openedBeforeAttached
-      openedBeforeAttached = false
+      let was = openedPending
+      openedPending = false
       result(was)
     case "info":
       result(["name": UIDevice.current.name, "tz": TimeZone.current.identifier])

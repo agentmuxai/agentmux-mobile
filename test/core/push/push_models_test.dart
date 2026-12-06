@@ -16,8 +16,8 @@ void main() {
         'urgent_breaks_quiet': true,
         'quiet': {'start': '22:30', 'end': '06:45', 'tz': 'Europe/Paris'},
         'muted_agents': ['a', 'b'],
-        'ping_phone': false,
-        'ping_wait_s': 20,
+        'other_flag': false,
+        'other_number': 20,
       };
       final p = PushPrefs.fromJson(json);
       expect(p.enabled, isFalse);
@@ -40,20 +40,20 @@ void main() {
         'urgent_breaks_quiet': false,
         'quiet': null,
         'muted_agents': <String>[],
-        'ping_phone': true,
-        'ping_wait_s': 60,
+        'other_flag': true,
+        'other_number': 60,
         'future_field': 'kept',
       });
       final changed = read.copyWith(enabled: false, mutedAgents: ['a']);
       final body = changed.toJson();
-      expect(body['ping_phone'], isTrue);
-      expect(body['ping_wait_s'], 60);
+      expect(body['other_flag'], isTrue);
+      expect(body['other_number'], 60);
       expect(body['future_field'], 'kept');
       expect(body['enabled'], isFalse);
       expect(body['muted_agents'], ['a']);
       expect(PushPrefs.fromJson(body), changed);
       expect(read == read.copyWith(), isTrue);
-      expect(read == PushPrefs.fromJson({...read.toJson(), 'ping_wait_s': 61}), isFalse);
+      expect(read == PushPrefs.fromJson({...read.toJson(), 'other_number': 61}), isFalse);
     });
 
     test('copyWith can clear the quiet hours', () {
@@ -199,14 +199,14 @@ void main() {
             },
             {'id': 'broken'},
           ],
-          'cursor': 'inbox#d#0000000000001#a',
+          'cursor': 'cursor-1',
           'removed': 3,
         }),
         '/push/inbox/a': const FakeAnswer(204),
       });
       final page = await c.getInbox('dev1', before: 'cur');
       expect(page.items.map((i) => i.id), ['a']);
-      expect(page.cursor, 'inbox#d#0000000000001#a');
+      expect(page.cursor, 'cursor-1');
       final q = adapter.requests.first.uri.queryParameters;
       expect(q['device_id'], 'dev1');
       expect(q['before'], 'cur');
