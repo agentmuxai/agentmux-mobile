@@ -11,6 +11,8 @@ import '../models/agent.dart';
 import '../models/injection.dart';
 import '../models/message.dart';
 import '../models/usage.dart';
+import '../push/push_api.dart';
+import '../push/push_models.dart';
 import 'muxbus_api_base.dart';
 
 const _apiBase = muxbusApiBase;
@@ -30,7 +32,7 @@ enum DeleteAccountOutcome {
   failed,
 }
 
-class MuxbusClient {
+class MuxbusClient implements PushApi {
   /// [httpClientAdapter] replaces the network in tests.
   MuxbusClient(this._auth, {HttpClientAdapter? httpClientAdapter}) {
     _dio = Dio(BaseOptions(
@@ -145,6 +147,82 @@ class MuxbusClient {
       quotas: UsageSummary.parseQuotas(usageRes.data!),
       tier: tierRes.data!['billing_tier'] as String? ?? 'free',
     );
+  }
+
+  // ── Push notifications ───────────────────────────────────────────────────
+
+  @override
+  Future<void> registerDevice(PushRegistration registration) async {
+    await _dio.post<Object?>('/push/devices', data: registration.toJson());
+  }
+
+  @override
+  Future<void> deleteDevice(String deviceId) async {
+    await _dio.delete<Object?>('/push/devices/${Uri.encodeComponent(deviceId)}');
+  }
+
+  @override
+  Future<void> setDeviceEnabled(String deviceId, bool enabled) async {
+    await _dio.patch<Object?>(
+      '/push/devices/${Uri.encodeComponent(deviceId)}',
+      data: {'enabled': enabled},
+    );
+  }
+
+  @override
+  Future<List<PushDeviceInfo>> listDevices() async {
+    final res = await _dio.get<Map<String, dynamic>>('/push/devices');
+    final list = (res.data!['devices'] as List).cast<Map<String, dynamic>>();
+    return list.map(PushDeviceInfo.fromJson).toList();
+  }
+
+  @override
+  Future<PushPrefs> getPrefs() async {
+    final res = await _dio.get<Map<String, dynamic>>('/push/prefs');
+    return PushPrefs.fromJson(res.data!);
+  }
+
+  @override
+  Future<PushPrefs> putPrefs(PushPrefs prefs) async {
+    final res = await _dio.put<Map<String, dynamic>>('/push/prefs', data: prefs.toJson());
+    return PushPrefs.fromJson(res.data!);
+  }
+
+  @override
+  Future<InboxPage> getInbox(String deviceId, {String? before, int limit = 30}) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/push/inbox',
+      queryParameters: {
+        'device_id': deviceId,
+        'limit': limit,
+        if (before != null) 'before': before,
+      },
+    );
+    final items = <InboxItem>[];
+    for (final raw in (res.data!['items'] as List).cast<Map<String, dynamic>>()) {
+      // A row this app cannot read is left out, not a reason to show nothing.
+      try {
+        items.add(InboxItem.fromJson(raw));
+      } catch (_) {}
+    }
+    return InboxPage(items, res.data!['cursor'] as String?);
+  }
+
+  @override
+  Future<void> deleteInboxItem(String deviceId, String id) async {
+    await _dio.delete<Object?>(
+      '/push/inbox/${Uri.encodeComponent(id)}',
+      queryParameters: {'device_id': deviceId},
+    );
+  }
+
+  @override
+  Future<int> clearInbox(String deviceId) async {
+    final res = await _dio.delete<Map<String, dynamic>>(
+      '/push/inbox',
+      queryParameters: {'device_id': deviceId},
+    );
+    return (res.data?['removed'] as num?)?.toInt() ?? 0;
   }
 
   // ── Account ──────────────────────────────────────────────────────────────

@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/auth/auth_provider.dart';
+import 'core/push/push_service.dart';
 import 'core/discovery/models/lan_instance.dart';
 import 'core/fleet/fleet_store.dart';
 import 'features/agent_detail/agent_detail_screen.dart';
@@ -19,6 +23,7 @@ import 'features/tower/tower_screen.dart';
 import 'features/feed/agent_feed_screen.dart';
 import 'features/feed/unpaired_agent_screen.dart';
 import 'features/login/login_screen.dart';
+import 'features/notifications/history_screen.dart';
 import 'features/terminal/terminal_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/usage/usage_screen.dart';
@@ -28,7 +33,7 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
 
 // Cloud-only routes that require authentication.
-const _cloudRoutes = ['/usage', '/agents'];
+const _cloudRoutes = ['/usage', '/agents', '/notifications'];
 
 GoRouter _buildRouter(AsyncValue<AuthStatus> authState) {
   return GoRouter(
@@ -173,6 +178,12 @@ GoRouter _buildRouter(AsyncValue<AuthStatus> authState) {
         },
       ),
 
+      // ── The notes agents sent (auth-gated via redirect) ────────────────
+      GoRoute(
+        path: '/notifications',
+        builder: (_, __) => const HistoryScreen(),
+      ),
+
       // ── Login ─────────────────────────────────────────────────────────
       GoRoute(
         path: '/login',
@@ -225,7 +236,10 @@ class AgentMuxApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.system,
-      builder: appThemeBuilder,
+      builder: (context, child) => _PushLifecycle(
+        router: router,
+        child: appThemeBuilder(context, child),
+      ),
       routerConfig: router,
       debugShowCheckedModeBanner: false,
     );
@@ -283,5 +297,80 @@ class _CloudShell extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Starts notifications when the person is signed in, and opens the history
+/// when they tap a notification (or the app was opened by one).
+class _PushLifecycle extends ConsumerStatefulWidget {
+  const _PushLifecycle({required this.router, required this.child});
+  final GoRouter router;
+  final Widget child;
+
+  @override
+  ConsumerState<_PushLifecycle> createState() => _PushLifecycleState();
+}
+
+class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
+  StreamSubscription<void>? _taps;
+
+  /// A tap on a notification (or a launch by one) waits here until the person
+  /// is known: the router is rebuilt every time the sign-in state changes, so
+  /// going to the history while it is still loading would be undone, and a
+  /// signed-out person has no history to open. The tap is held until they sign
+  /// in during this run of the app; it is not kept past it.
+  bool _pendingOpen = false;
+
+  /// A tap can reach the app twice, as the launch flag and as a call (iOS does
+  /// both when the app has a handler by then). Requests within this window of
+  /// the last one are the same tap.
+  static const _sameTap = Duration(seconds: 3);
+  DateTime? _lastRequestAt;
+
+  @override
+  void initState() {
+    super.initState();
+    final platform = ref.read(pushPlatformProvider);
+    _taps = platform.opened.listen((_) => _requestOpen());
+    platform.takeLaunchOpen().then((opened) {
+      if (opened && mounted) _requestOpen();
+    });
+  }
+
+  @override
+  void dispose() {
+    _taps?.cancel();
+    super.dispose();
+  }
+
+  void _requestOpen() {
+    final now = clock.now();
+    final last = _lastRequestAt;
+    if (last != null && now.difference(last) < _sameTap) return;
+    _lastRequestAt = now;
+    _pendingOpen = true;
+    _applyPendingOpen();
+  }
+
+  void _applyPendingOpen() {
+    if (!_pendingOpen) return;
+    final auth = ref.read(authProvider);
+    if (auth.isLoading || auth.valueOrNull != AuthStatus.authenticated) return;
+    _pendingOpen = false;
+    // After the frame that carries the router built for this sign-in state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.router.go('/notifications');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(authProvider, (_, next) {
+      if (next.valueOrNull == AuthStatus.authenticated) {
+        ref.read(pushControllerProvider.notifier).load();
+      }
+      _applyPendingOpen();
+    });
+    return widget.child;
   }
 }

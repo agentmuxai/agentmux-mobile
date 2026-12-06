@@ -1,6 +1,9 @@
 package com.agentmux.agentmux_mobile
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
 import android.net.wifi.WifiManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -30,8 +33,38 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var push: PushChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Started by a tap on a notification: the app opens the history once it is up.
+        if (intent?.getBooleanExtra(PushChannel.EXTRA_OPEN, false) == true) {
+            PushChannel.launchedByNotification = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(PushChannel.EXTRA_OPEN, false)) push?.opened()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PushChannel.REQUEST_CODE) {
+            push?.onPermissionResult(
+                grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Notifications (PushChannel.kt).
+        push = PushChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         // The device key for sending (DeviceKeyChannel.kt).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.agentmux.agentmux_mobile/device_key")
             .setMethodCallHandler(DeviceKeyChannel())
@@ -56,6 +89,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        push?.dispose()
         while (multicastLock.isHeld) {
             multicastLock.release()
         }

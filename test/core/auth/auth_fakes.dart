@@ -205,8 +205,14 @@ class FakeAuthRepository implements AuthRepository {
     signedIn = false;
   }
 
+  /// When set, [isAuthenticated] waits for it: the sign-in state is still loading.
+  Completer<void>? holdAuthCheck;
+
   @override
-  Future<bool> isAuthenticated() async => signedIn;
+  Future<bool> isAuthenticated() async {
+    await holdAuthCheck?.future;
+    return signedIn;
+  }
 
   @override
   Future<String?> getAccountEmail() async => signedIn ? email : null;
