@@ -313,13 +313,20 @@ class _PushLifecycle extends ConsumerStatefulWidget {
 class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   StreamSubscription<void>? _taps;
 
+  /// A tap on a notification (or a launch by one) waits here until the person
+  /// is known: the router is rebuilt every time the sign-in state changes, so
+  /// going to the history while it is still loading would be undone, and a
+  /// signed-out person has no history to open. The tap is held until they sign
+  /// in during this run of the app; it is not kept past it.
+  bool _pendingOpen = false;
+
   @override
   void initState() {
     super.initState();
     final platform = ref.read(pushPlatformProvider);
-    _taps = platform.opened.listen((_) => widget.router.go('/notifications'));
+    _taps = platform.opened.listen((_) => _requestOpen());
     platform.takeLaunchOpen().then((opened) {
-      if (opened && mounted) widget.router.go('/notifications');
+      if (opened && mounted) _requestOpen();
     });
   }
 
@@ -329,12 +336,29 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
     super.dispose();
   }
 
+  void _requestOpen() {
+    _pendingOpen = true;
+    _applyPendingOpen();
+  }
+
+  void _applyPendingOpen() {
+    if (!_pendingOpen) return;
+    final auth = ref.read(authProvider);
+    if (auth.isLoading || auth.valueOrNull != AuthStatus.authenticated) return;
+    _pendingOpen = false;
+    // After the frame that carries the router built for this sign-in state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.router.go('/notifications');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(authProvider, (_, next) {
       if (next.valueOrNull == AuthStatus.authenticated) {
         ref.read(pushControllerProvider.notifier).load();
       }
+      _applyPendingOpen();
     });
     return widget.child;
   }

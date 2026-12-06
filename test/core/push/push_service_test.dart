@@ -343,6 +343,55 @@ void main() {
       return r;
     }
 
+    group('is emptied', () {
+      Future<Rig> loaded() async {
+        final r = Rig();
+        seedVectorIdentity(r.store);
+        r.api.inbox = [inboxItem('a', 5000), inboxItem('b', 4000)];
+        await r.history.refresh();
+        expect(r.historyState.entries, hasLength(2));
+        return r;
+      }
+
+      test('when notifications are stopped on this phone', () async {
+        final r = await loaded();
+        await r.push.disable();
+        expect(r.historyState.entries, isEmpty);
+        expect(r.historyState.hasMore, isFalse);
+      });
+
+      test('at sign-out', () async {
+        final r = await loaded();
+        await r.push.forgetForSignOut();
+        expect(r.historyState.entries, isEmpty);
+      });
+
+      test('at sign-out of a phone whose notifications were never turned on', () async {
+        final r = await loaded();
+        r.store.values.remove('push.enabled');
+        await r.push.forgetForSignOut();
+        expect(r.historyState.entries, isEmpty);
+      });
+
+      test('after the account was deleted', () async {
+        final r = await loaded();
+        await r.push.forgetAfterAccountDeletion();
+        expect(r.historyState.entries, isEmpty);
+      });
+
+      test('and a page still being read when it happens does not fill it again', () async {
+        final r = Rig();
+        seedVectorIdentity(r.store);
+        r.api.inbox = [inboxItem('a', 5000), inboxItem('b', 4000)];
+        final reading = r.history.refresh();
+        await Future<void>.delayed(Duration.zero);
+        await r.push.forgetForSignOut();
+        await reading;
+        expect(r.historyState.entries, isEmpty);
+        expect(r.historyState.loading, isFalse);
+      });
+    });
+
     test('opens notes on this phone, newest first, a page at a time', () async {
       final r = seeded();
       await r.history.refresh();

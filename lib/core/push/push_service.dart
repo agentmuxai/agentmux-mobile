@@ -196,6 +196,7 @@ class PushController extends Notifier<PushState> {
       return;
     }
     await _forgetLocally();
+    _clearHistory();
     state = state.copyWith(status: PushStatus.off);
   }
 
@@ -204,6 +205,7 @@ class PushController extends Notifier<PushState> {
   /// that could not be reached keeps receiving only the generic line, which it
   /// can no longer open.
   Future<void> forgetForSignOut() async {
+    _clearHistory();
     if (!_platform.supported || !await _keys.isEnabled()) return;
     try {
       await _api.deleteDevice(await _keys.deviceId()).timeout(const Duration(seconds: 5));
@@ -216,6 +218,7 @@ class PushController extends Notifier<PushState> {
 
   /// After the account was deleted, the service has nothing left to ask.
   Future<void> forgetAfterAccountDeletion() async {
+    _clearHistory();
     if (!_platform.supported) return;
     await _forgetLocally();
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
@@ -327,6 +330,11 @@ class PushController extends Notifier<PushState> {
     }
   }
 
+  /// The opened notes are not kept past the phone's own turning off, a
+  /// sign-out or the account's deletion: the next person to sign in must not
+  /// see them.
+  void _clearHistory() => ref.read(historyControllerProvider.notifier).reset();
+
   Future<void> _forgetLocally() async {
     // Not awaited: stopping the listener has nothing to wait for.
     unawaited(_refreshes?.cancel());
@@ -419,6 +427,16 @@ class HistoryController extends Notifier<HistoryState> {
   @override
   HistoryState build() => const HistoryState();
 
+  /// Bumped by [reset]: a page that was still being read when the history was
+  /// cleared is dropped instead of filling it again.
+  int _epoch = 0;
+
+  /// Empties the history, and ends any read in progress.
+  void reset() {
+    _epoch++;
+    state = const HistoryState();
+  }
+
   Future<void> refresh() async {
     state = const HistoryState(loading: true);
     await _page(null, replace: true);
@@ -432,6 +450,7 @@ class HistoryController extends Notifier<HistoryState> {
   }
 
   Future<void> _page(String? before, {required bool replace}) async {
+    final epoch = _epoch;
     try {
       final id = await _keys.deviceId();
       final page = await _api.getInbox(id, before: before);
@@ -441,7 +460,9 @@ class HistoryController extends Notifier<HistoryState> {
         entries.add(HistoryEntry(item, _open(identity, item)));
         // Opening a note is real work: let the screen draw between them.
         await Future<void>.delayed(Duration.zero);
+        if (epoch != _epoch) return;
       }
+      if (epoch != _epoch) return;
       state = state.copyWith(
         entries: replace ? entries : [...state.entries, ...entries],
         cursor: page.cursor,
@@ -450,6 +471,7 @@ class HistoryController extends Notifier<HistoryState> {
         clearError: true,
       );
     } catch (e) {
+      if (epoch != _epoch) return;
       state = state.copyWith(loading: false, error: _why(e));
     }
   }
