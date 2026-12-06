@@ -8,6 +8,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications need a Firebase project's google-services.json in this
+// folder. Without it the build still succeeds and the app says notifications
+// are not available in this build; the file is not kept in the repository.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Populated by CI (release-android.yml decodes the keystore + writes this file)
 // or by a developer locally for a one-off signed build. Absent by default, so
 // plain `flutter run --release` keeps working unsigned-for-release (falls
@@ -70,6 +77,12 @@ android {
             }
         }
     }
+}
+
+dependencies {
+    // Receives pushes (AmxMessagingService.kt). Needs no Firebase config to compile.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }
 
 flutter {

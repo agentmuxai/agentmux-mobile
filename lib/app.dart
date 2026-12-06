@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/auth/auth_provider.dart';
+import 'core/push/push_service.dart';
 import 'core/discovery/models/lan_instance.dart';
 import 'core/fleet/fleet_store.dart';
 import 'features/agent_detail/agent_detail_screen.dart';
@@ -19,6 +22,7 @@ import 'features/tower/tower_screen.dart';
 import 'features/feed/agent_feed_screen.dart';
 import 'features/feed/unpaired_agent_screen.dart';
 import 'features/login/login_screen.dart';
+import 'features/notifications/history_screen.dart';
 import 'features/terminal/terminal_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/usage/usage_screen.dart';
@@ -28,7 +32,7 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
 
 // Cloud-only routes that require authentication.
-const _cloudRoutes = ['/usage', '/agents'];
+const _cloudRoutes = ['/usage', '/agents', '/notifications'];
 
 GoRouter _buildRouter(AsyncValue<AuthStatus> authState) {
   return GoRouter(
@@ -173,6 +177,12 @@ GoRouter _buildRouter(AsyncValue<AuthStatus> authState) {
         },
       ),
 
+      // ── The notes agents sent (auth-gated via redirect) ────────────────
+      GoRoute(
+        path: '/notifications',
+        builder: (_, __) => const HistoryScreen(),
+      ),
+
       // ── Login ─────────────────────────────────────────────────────────
       GoRoute(
         path: '/login',
@@ -225,7 +235,10 @@ class AgentMuxApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.system,
-      builder: appThemeBuilder,
+      builder: (context, child) => _PushLifecycle(
+        router: router,
+        child: appThemeBuilder(context, child),
+      ),
       routerConfig: router,
       debugShowCheckedModeBanner: false,
     );
@@ -283,5 +296,46 @@ class _CloudShell extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+/// Starts notifications when the person is signed in, and opens the history
+/// when they tap a notification (or the app was opened by one).
+class _PushLifecycle extends ConsumerStatefulWidget {
+  const _PushLifecycle({required this.router, required this.child});
+  final GoRouter router;
+  final Widget child;
+
+  @override
+  ConsumerState<_PushLifecycle> createState() => _PushLifecycleState();
+}
+
+class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
+  StreamSubscription<void>? _taps;
+
+  @override
+  void initState() {
+    super.initState();
+    final platform = ref.read(pushPlatformProvider);
+    _taps = platform.opened.listen((_) => widget.router.go('/notifications'));
+    platform.takeLaunchOpen().then((opened) {
+      if (opened && mounted) widget.router.go('/notifications');
+    });
+  }
+
+  @override
+  void dispose() {
+    _taps?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(authProvider, (_, next) {
+      if (next.valueOrNull == AuthStatus.authenticated) {
+        ref.read(pushControllerProvider.notifier).load();
+      }
+    });
+    return widget.child;
   }
 }

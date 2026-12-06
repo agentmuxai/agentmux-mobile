@@ -1,16 +1,53 @@
 import Flutter
 import Security
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let deviceKeys = DeviceKeys()
+  private let push = PushBridge()
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Taps on notifications and notifications that arrive while the app is open.
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    push.tokenReceived(deviceToken)
+    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    NSLog("push: registering for remote notifications failed: \(error.localizedDescription)")
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .list, .sound])
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    push.opened()
+    completionHandler()
   }
 
   // With the UIScene life cycle (TN3187) there is no window yet at launch: the scene
@@ -24,6 +61,64 @@ import UIKit
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
       self?.deviceKeys.handle(call, result)
+    }
+    push.attach(engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+// Notifications on iOS: asks the person for permission, registers with Apple's
+// push service and hands the token to Dart, and tells Dart when a notification
+// was tapped. Pushes carry only a generic line and a sealed note: the words are
+// read in the app. The aps-environment entitlement (Runner.entitlements) is
+// what lets the registration succeed.
+final class PushBridge {
+  private var channel: FlutterMethodChannel?
+  private var lastToken: String?
+  private var openedBeforeAttached = false
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "com.agentmux.agentmux_mobile/push", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result)
+    }
+    self.channel = channel
+  }
+
+  func tokenReceived(_ data: Data) {
+    let hex = data.map { String(format: "%02x", $0) }.joined()
+    lastToken = hex
+    channel?.invokeMethod("token", arguments: hex)
+  }
+
+  func opened() {
+    if let channel = channel {
+      channel.invokeMethod("opened", arguments: nil)
+    } else {
+      openedBeforeAttached = true
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "requestPermission":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) {
+        granted, _ in
+        DispatchQueue.main.async {
+          if granted { UIApplication.shared.registerForRemoteNotifications() }
+          result(granted)
+        }
+      }
+    case "token":
+      result(lastToken)
+    case "takeLaunchOpen":
+      let was = openedBeforeAttached
+      openedBeforeAttached = false
+      result(was)
+    case "info":
+      result(["name": UIDevice.current.name, "tz": TimeZone.current.identifier])
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 }

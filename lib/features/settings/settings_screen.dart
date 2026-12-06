@@ -9,6 +9,7 @@ import '../../core/auth/auth_provider.dart';
 import '../../core/billing/billing_provider.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
+import '../notifications/notifications_section.dart';
 import 'delete_account.dart';
 
 // Build-time stamp injected by CI or --dart-define.
@@ -119,6 +120,8 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            // Only on a phone: elsewhere the section hides itself.
+            const NotificationsSection(),
           ] else ...[
             _Section(
               title: 'MuxBus Cloud',

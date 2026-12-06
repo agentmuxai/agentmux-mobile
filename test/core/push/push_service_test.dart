@@ -1,0 +1,301 @@
+import 'dart:convert';
+
+import 'package:agentmux_mobile/core/push/push_models.dart';
+import 'package:agentmux_mobile/core/push/push_platform.dart';
+import 'package:agentmux_mobile/core/push/push_service.dart';
+import 'package:agentmux_mobile/core/viewer/device_key_store.dart';
+import 'package:agentmux_mobile/core/viewer/paired_hosts_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../viewer/viewer_fakes.dart';
+import 'push_fakes.dart';
+
+class Rig {
+  Rig({bool supported = true}) : platform = FakePushPlatform(supported: supported) {
+    container = ProviderContainer(overrides: [
+      pushPlatformProvider.overrideWithValue(platform),
+      pushApiProvider.overrideWithValue(api),
+      secureStoreProvider.overrideWithValue(store),
+      deviceKeyStoreProvider.overrideWithValue(keys),
+    ]);
+  }
+
+  final FakePushPlatform platform;
+  final api = FakePushApi();
+  final store = InMemorySecureStore();
+  final keys = FakeDeviceKeyStore();
+  late final ProviderContainer container;
+
+  PushController get push => container.read(pushControllerProvider.notifier);
+  PushState get state => container.read(pushControllerProvider);
+  HistoryController get history => container.read(historyControllerProvider.notifier);
+  HistoryState get historyState => container.read(historyControllerProvider);
+}
+
+void main() {
+  test('a device that cannot receive pushes stays unsupported and does nothing', () async {
+    final r = Rig(supported: false);
+    expect(r.state.status, PushStatus.unsupported);
+    await r.push.enable();
+    await r.push.load();
+    await r.push.forgetForSignOut();
+    expect(r.api.log, isEmpty);
+    expect(r.platform.permissionAsks, 0);
+  });
+
+  group('turning notifications on', () {
+    test('asks for permission, then registers this phone with its keys and its zone', () async {
+      final r = Rig();
+      await r.push.enable();
+      expect(r.state.status, PushStatus.on);
+      expect(r.platform.permissionAsks, 1);
+      final reg = r.api.registrations.single;
+      final json = reg.toJson();
+      expect(json['platform'], 'ios');
+      expect(json['token'], 'aa11');
+      expect(json['apns_env'], 'sandbox');
+      expect(json['name'], "Asaf's iPhone");
+      expect(base64.decode(json['push_pub'] as String), hasLength(65));
+      expect(base64.decode(json['sign_pub'] as String), hasLength(65));
+      expect(json['device_id'], matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+      expect(r.state.timeZone, 'America/Los_Angeles');
+      expect(r.store.values['push.enabled'], '1');
+      expect(r.keys.keys.keys, ['push-reply']);
+    });
+
+    test('keeps the same id for the same install', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.disable();
+      await r.push.enable();
+      expect(r.api.registrations, hasLength(2));
+      expect(r.api.registrations[0].deviceId, r.api.registrations[1].deviceId);
+      // A new key pair each time notifications are turned on.
+      expect(r.api.registrations[0].pushPublic, isNot(r.api.registrations[1].pushPublic));
+    });
+
+    test('a refusal at the system prompt registers nothing', () async {
+      final r = Rig();
+      r.platform.permission = PushPermission.denied;
+      await r.push.enable();
+      expect(r.state.status, PushStatus.denied);
+      expect(r.api.log, isEmpty);
+      expect(r.store.values['push.enabled'], isNull);
+    });
+
+    test('a build with no push configuration says so and registers nothing', () async {
+      final r = Rig();
+      r.platform.current = null;
+      await r.push.enable();
+      expect(r.state.status, PushStatus.notConfigured);
+      expect(r.api.log, isEmpty);
+      r.platform.permission = PushPermission.unavailable;
+      await r.push.enable();
+      expect(r.state.status, PushStatus.notConfigured);
+    });
+
+    test('an Android token is registered without an Apple environment', () async {
+      final r = Rig();
+      r.platform.current = const PushToken(platform: 'android', token: 'fcm-token', apnsEnv: null);
+      await r.push.enable();
+      final json = r.api.registrations.single.toJson();
+      expect(json['platform'], 'android');
+      expect(json.containsKey('apns_env'), isFalse);
+    });
+
+    test('a service failure is shown and leaves the phone off', () async {
+      final r = Rig();
+      r.api.failRegisterWith = offline();
+      await r.push.enable();
+      expect(r.state.status, PushStatus.failed);
+      expect(r.state.error, 'No connection');
+      expect(r.store.values['push.enabled'], isNull);
+    });
+
+    test('registers again when the system replaces the token', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.platform.refreshes.add(const PushToken(platform: 'ios', token: 'bb22', apnsEnv: 'sandbox'));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(r.api.registrations.map((g) => g.token), ['aa11', 'bb22']);
+    });
+  });
+
+  group('at launch', () {
+    test('a phone turned on before registers again and reads the controls', () async {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      r.api.prefs = const PushPrefs(mutedAgents: ['loap']);
+      r.api.devices = const [
+        PushDeviceInfo(deviceId: vectorDeviceId, name: 'x', platform: 'ios', enabled: false),
+      ];
+      await r.push.load();
+      expect(r.state.status, PushStatus.on);
+      expect(r.state.prefs.mutedAgents, ['loap']);
+      expect(r.state.deviceEnabled, isFalse);
+      expect(r.api.registrations.single.deviceId, vectorDeviceId);
+    });
+
+    test('a phone never turned on stays off and asks nothing', () async {
+      final r = Rig();
+      await r.push.load();
+      expect(r.state.status, PushStatus.off);
+      expect(r.api.log, isEmpty);
+    });
+  });
+
+  group('turning notifications off', () {
+    test('the service forgets the phone before the key is deleted', () async {
+      final r = Rig();
+      await r.push.enable();
+      final id = r.api.registrations.single.deviceId;
+      expect(r.store.values['push.key'], isNotNull);
+      r.api.holdDelete = null;
+      await r.push.disable();
+      expect(r.api.log.last, 'delete-device $id');
+      expect(r.store.values['push.key'], isNull);
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.keys.deleted, ['push-reply']);
+      expect(r.state.status, PushStatus.off);
+    });
+
+    test('when the service cannot be reached the phone stays on with its key', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.failWith = offline();
+      await r.push.disable();
+      expect(r.state.status, PushStatus.failed);
+      expect(r.store.values['push.key'], isNotNull);
+      expect(r.store.values['push.enabled'], '1');
+    });
+
+    test('sign-out asks the service first, then drops the key even when it cannot be reached', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.failWith = offline();
+      await r.push.forgetForSignOut();
+      expect(r.api.log.last, startsWith('delete-device '));
+      expect(r.store.values['push.key'], isNull);
+      expect(r.state.status, PushStatus.off);
+    });
+
+    test('sign-out of a phone that never had notifications asks nothing', () async {
+      final r = Rig();
+      await r.push.forgetForSignOut();
+      expect(r.api.log, isEmpty);
+    });
+
+    test('after the account was deleted the key goes and nothing is asked', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.log.clear();
+      await r.push.forgetAfterAccountDeletion();
+      expect(r.api.log, isEmpty);
+      expect(r.store.values['push.key'], isNull);
+    });
+  });
+
+  group('the controls', () {
+    test('a change is shown at once and kept when the service takes it', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.setPrefs(r.state.prefs.copyWith(
+        quiet: const QuietHours(start: '22:00', end: '07:00', tz: 'America/Los_Angeles'),
+        urgentBreaksQuiet: true,
+      ));
+      expect(r.state.prefs.quiet?.start, '22:00');
+      expect(r.api.prefs.urgentBreaksQuiet, isTrue);
+    });
+
+    test('a change the service refuses is put back and the reason shown', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.failWith = offline();
+      await r.push.setPrefs(r.state.prefs.copyWith(enabled: false));
+      expect(r.state.prefs.enabled, isTrue);
+      expect(r.state.error, 'No connection');
+    });
+
+    test('this phone can be switched off and back, and rolls back on failure', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.setDeviceEnabled(false);
+      expect(r.state.deviceEnabled, isFalse);
+      r.api.failWith = offline();
+      await r.push.setDeviceEnabled(true);
+      expect(r.state.deviceEnabled, isFalse);
+    });
+
+    test('muting an agent adds it once, in order, and unmuting takes it out', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.muteAgent('Zed');
+      await r.push.muteAgent('alpha');
+      await r.push.muteAgent('ZED');
+      expect(r.state.prefs.mutedAgents, ['alpha', 'zed']);
+      await r.push.unmuteAgent('zed');
+      expect(r.state.prefs.mutedAgents, ['alpha']);
+    });
+  });
+
+  group('the history', () {
+    Rig seeded() {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      r.api.inbox = [
+        inboxItem('a', 5000),
+        inboxItem('b', 4000, state: PushItemState.held, reason: 'muted'),
+        inboxItem('c', 3000, vector: false),
+      ];
+      return r;
+    }
+
+    test('opens notes on this phone, newest first, a page at a time', () async {
+      final r = seeded();
+      await r.history.refresh();
+      expect(r.historyState.entries.map((e) => e.item.id), ['a', 'b']);
+      expect(r.historyState.entries.first.note?.title, 'PR #9 is ready');
+      expect(r.historyState.entries.first.note?.body, 'Merge when you are.');
+      expect(r.historyState.hasMore, isTrue);
+      await r.history.more();
+      expect(r.historyState.entries.map((e) => e.item.id), ['a', 'b', 'c']);
+      expect(r.historyState.hasMore, isFalse);
+    });
+
+    test('a note that does not open is kept, shown as unreadable', () async {
+      final r = seeded();
+      await r.history.refresh();
+      await r.history.more();
+      expect(r.historyState.entries.last.note, isNull);
+    });
+
+    test('with no key on this phone nothing opens', () async {
+      final r = seeded();
+      r.store.values.remove('push.key');
+      await r.history.refresh();
+      expect(r.historyState.entries.every((e) => e.note == null), isTrue);
+    });
+
+    test('deleting one note and clearing all go to the service', () async {
+      final r = seeded();
+      await r.history.refresh();
+      await r.history.delete('a');
+      expect(r.api.log, contains('delete-item a'));
+      expect(r.historyState.entries.map((e) => e.item.id), ['b']);
+      await r.history.clear();
+      expect(r.api.log.last, 'clear');
+      expect(r.historyState.entries, isEmpty);
+    });
+
+    test('a failure is shown and the list is kept', () async {
+      final r = seeded();
+      await r.history.refresh();
+      r.api.failWith = offline();
+      await r.history.delete('a');
+      expect(r.historyState.error, 'No connection');
+      expect(r.historyState.entries, hasLength(2));
+    });
+  });
+}

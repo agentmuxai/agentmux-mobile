@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../push/push_service.dart';
 import 'auth_repository.dart';
 import 'token_storage.dart';
 
@@ -30,6 +31,8 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
   }
 
   Future<void> signOut() async {
+    // The service forgets this phone while the session can still ask it to.
+    await ref.read(pushControllerProvider.notifier).forgetForSignOut();
     await ref.read(authRepositoryProvider).signOut();
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
@@ -37,6 +40,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
   /// The account was deleted (or the service says the session is gone): clear it
   /// here and become signed out.
   Future<void> endSessionAfterDeletion() async {
+    await ref.read(pushControllerProvider.notifier).forgetAfterAccountDeletion();
     await ref.read(authRepositoryProvider).clearSession();
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }

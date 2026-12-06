@@ -1,0 +1,443 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../api/api_provider.dart';
+import '../viewer/device_key_store.dart';
+import '../viewer/paired_hosts_repository.dart' show secureStoreProvider;
+import 'push_api.dart';
+import 'push_keys.dart';
+import 'push_models.dart';
+import 'push_platform.dart';
+import 'push_seal.dart';
+
+const _appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.1.0');
+
+final pushPlatformProvider = Provider<PushPlatform>((_) => MethodChannelPushPlatform());
+
+final pushKeyStoreProvider = Provider<PushKeyStore>(
+  (ref) => PushKeyStore(ref.watch(secureStoreProvider)),
+);
+
+final pushApiProvider = Provider<PushApi>((ref) => ref.watch(muxbusClientProvider));
+
+/// Where notifications stand on this phone.
+enum PushStatus {
+  /// This device cannot receive pushes (a desktop test run).
+  unsupported,
+
+  /// Not turned on here.
+  off,
+
+  /// Asking the system or the service.
+  working,
+
+  /// Registered: this phone can receive notes.
+  on,
+
+  /// The person said no to the system's permission prompt.
+  denied,
+
+  /// This build has no push configuration (no token to register).
+  notConfigured,
+
+  /// Something failed; [PushState.error] says what.
+  failed,
+}
+
+class PushState {
+  const PushState({
+    this.status = PushStatus.off,
+    this.deviceEnabled = true,
+    this.prefs = const PushPrefs(),
+    this.timeZone = 'UTC',
+    this.error,
+  });
+
+  final PushStatus status;
+
+  /// This phone's own switch (the person can silence one phone).
+  final bool deviceEnabled;
+  final PushPrefs prefs;
+
+  /// This phone's zone, for new quiet hours.
+  final String timeZone;
+  final String? error;
+
+  PushState copyWith({
+    PushStatus? status,
+    bool? deviceEnabled,
+    PushPrefs? prefs,
+    String? timeZone,
+    String? error,
+    bool clearError = false,
+  }) =>
+      PushState(
+        status: status ?? this.status,
+        deviceEnabled: deviceEnabled ?? this.deviceEnabled,
+        prefs: prefs ?? this.prefs,
+        timeZone: timeZone ?? this.timeZone,
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+String _why(Object e) {
+  if (e is DioException) {
+    final code = e.response?.statusCode;
+    if (code == 404) return 'Notifications are not available yet';
+    if (code == 409) return 'This account has too many phones';
+    if (code != null) return 'The service answered $code';
+    return 'No connection';
+  }
+  return 'Something went wrong';
+}
+
+/// Turns notifications on and off for this phone and keeps the person's
+/// controls. Everything the person sees about it is in [PushState].
+class PushController extends Notifier<PushState> {
+  StreamSubscription<PushToken>? _refreshes;
+
+  PushPlatform get _platform => ref.read(pushPlatformProvider);
+  PushKeyStore get _keys => ref.read(pushKeyStoreProvider);
+  PushApi get _api => ref.read(pushApiProvider);
+
+  @override
+  PushState build() {
+    ref.onDispose(() => _refreshes?.cancel());
+    return PushState(status: ref.read(pushPlatformProvider).supported ? PushStatus.off : PushStatus.unsupported);
+  }
+
+  /// At sign-in and at launch: when this phone was turned on before, register
+  /// again (the token may have changed) and read the controls.
+  Future<void> load() async {
+    if (!_platform.supported) return;
+    try {
+      final facts = await _platform.deviceFacts();
+      state = state.copyWith(timeZone: facts.timeZone);
+      if (!await _keys.isEnabled()) return;
+      state = state.copyWith(status: PushStatus.working, clearError: true);
+      final token = await _platform.token();
+      if (token == null) {
+        // The build has no push configuration, or the system gave no token.
+        state = state.copyWith(status: PushStatus.notConfigured);
+        return;
+      }
+      await _register(token, facts);
+      _listenForTokens();
+      await _readControls();
+      state = state.copyWith(status: PushStatus.on);
+    } catch (e) {
+      debugPrint('push: load failed: $e');
+      state = state.copyWith(status: PushStatus.failed, error: _why(e));
+    }
+  }
+
+  /// The person turns notifications on for this phone.
+  Future<void> enable() async {
+    if (!_platform.supported) return;
+    state = state.copyWith(status: PushStatus.working, clearError: true);
+    try {
+      final permission = await _platform.requestPermission();
+      if (permission == PushPermission.denied) {
+        state = state.copyWith(status: PushStatus.denied);
+        return;
+      }
+      if (permission == PushPermission.unavailable) {
+        state = state.copyWith(status: PushStatus.notConfigured);
+        return;
+      }
+      final token = await _platform.token();
+      if (token == null) {
+        state = state.copyWith(status: PushStatus.notConfigured);
+        return;
+      }
+      final facts = await _platform.deviceFacts();
+      await _register(token, facts);
+      await _keys.setEnabled(true);
+      _listenForTokens();
+      state = state.copyWith(timeZone: facts.timeZone);
+      await _readControls();
+      state = state.copyWith(status: PushStatus.on);
+    } catch (e) {
+      debugPrint('push: enable failed: $e');
+      state = state.copyWith(status: PushStatus.failed, error: _why(e));
+    }
+  }
+
+  /// The person stops notifications on this phone: the service forgets it and
+  /// its history first, then the key goes. When the service cannot be reached
+  /// the phone stays on, so nothing is left half done.
+  Future<void> disable() async {
+    state = state.copyWith(status: PushStatus.working, clearError: true);
+    try {
+      await _api.deleteDevice(await _keys.deviceId());
+    } catch (e) {
+      state = state.copyWith(status: PushStatus.failed, error: _why(e));
+      return;
+    }
+    await _forgetLocally();
+    state = state.copyWith(status: PushStatus.off);
+  }
+
+  /// At sign-out: asks the service to forget this phone, as long as that takes
+  /// no more than a few seconds, then drops the key whatever the answer. A phone
+  /// that could not be reached keeps receiving only the generic line, which it
+  /// can no longer open.
+  Future<void> forgetForSignOut() async {
+    if (!_platform.supported || !await _keys.isEnabled()) return;
+    try {
+      await _api.deleteDevice(await _keys.deviceId()).timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('push: could not unregister at sign-out: $e');
+    }
+    await _forgetLocally();
+    state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+  }
+
+  /// After the account was deleted, the service has nothing left to ask.
+  Future<void> forgetAfterAccountDeletion() async {
+    if (!_platform.supported) return;
+    await _forgetLocally();
+    state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+  }
+
+  Future<void> setDeviceEnabled(bool enabled) async {
+    final was = state.deviceEnabled;
+    state = state.copyWith(deviceEnabled: enabled, clearError: true);
+    try {
+      await _api.setDeviceEnabled(await _keys.deviceId(), enabled);
+    } catch (e) {
+      state = state.copyWith(deviceEnabled: was, error: _why(e));
+    }
+  }
+
+  /// Replaces the account's controls. Shown at once, put back when it fails.
+  Future<void> setPrefs(PushPrefs prefs) async {
+    final was = state.prefs;
+    state = state.copyWith(prefs: prefs, clearError: true);
+    try {
+      state = state.copyWith(prefs: await _api.putPrefs(prefs));
+    } catch (e) {
+      state = state.copyWith(prefs: was, error: _why(e));
+    }
+  }
+
+  Future<void> muteAgent(String agentId) {
+    final id = agentId.toLowerCase();
+    if (state.prefs.mutedAgents.contains(id)) return Future.value();
+    return setPrefs(state.prefs.copyWith(mutedAgents: [...state.prefs.mutedAgents, id]..sort()));
+  }
+
+  Future<void> unmuteAgent(String agentId) => setPrefs(
+        state.prefs.copyWith(
+          mutedAgents: state.prefs.mutedAgents.where((a) => a != agentId.toLowerCase()).toList(),
+        ),
+      );
+
+  Future<void> _register(PushToken token, PushDeviceFacts facts) async {
+    final identity = await _keys.identity();
+    await _api.registerDevice(
+      PushRegistration(
+        deviceId: identity.deviceId,
+        platform: token.platform,
+        token: token.token,
+        apnsEnv: token.apnsEnv,
+        pushPublic: identity.publicPoint,
+        // The key replies will be signed with. Phase 1 sends no replies; the
+        // same point is kept so the service has a key on file for the phone.
+        signPublic: await _signPublic(),
+        name: facts.name,
+        appVersion: _appVersion,
+      ),
+    );
+  }
+
+  Future<Uint8List> _signPublic() => ref.read(pushSigningKeyProvider).publicKey();
+
+  void _listenForTokens() {
+    _refreshes ??= _platform.tokenRefreshes.listen((token) async {
+      try {
+        await _register(token, await _platform.deviceFacts());
+      } catch (e) {
+        debugPrint('push: re-registering after a new token failed: $e');
+      }
+    });
+  }
+
+  Future<void> _readControls() async {
+    try {
+      final prefs = await _api.getPrefs();
+      final devices = await _api.listDevices();
+      final id = await _keys.deviceId();
+      final mine = devices.where((d) => d.deviceId == id);
+      state = state.copyWith(prefs: prefs, deviceEnabled: mine.isEmpty ? true : mine.first.enabled);
+    } catch (e) {
+      // The controls keep what they had; the phone is registered all the same.
+      debugPrint('push: reading the controls failed: $e');
+    }
+  }
+
+  Future<void> _forgetLocally() async {
+    // Not awaited: stopping the listener has nothing to wait for.
+    unawaited(_refreshes?.cancel());
+    _refreshes = null;
+    // Each step on its own: a key store that fails must not keep the person
+    // signed in, or leave the rest of the cleanup undone.
+    for (final step in <Future<void> Function()>[
+      _keys.deleteKey,
+      () => ref.read(pushSigningKeyProvider).delete(),
+      () => _keys.setEnabled(false),
+    ]) {
+      try {
+        await step();
+      } catch (e) {
+        debugPrint('push: clearing local state failed: $e');
+      }
+    }
+  }
+}
+
+final pushControllerProvider = NotifierProvider<PushController, PushState>(PushController.new);
+
+// ── The reply-signing key ────────────────────────────────────────────────────
+
+/// The phone's signing key for notifications, in the platform key store (the
+/// same one that holds the paired-computer keys). Not used to sign anything in
+/// this version; the service keeps its public half.
+class PushSigningKey {
+  PushSigningKey(this._store);
+  final DeviceKeyStore _store;
+  static const alias = 'push-reply';
+
+  /// The public point, making the key if there is none yet.
+  Future<Uint8List> publicKey() => _store.create(alias);
+
+  Future<void> delete() => _store.delete(alias);
+}
+
+final pushSigningKeyProvider = Provider<PushSigningKey>(
+  (ref) => PushSigningKey(ref.watch(deviceKeyStoreProvider)),
+);
+
+// ── The history ──────────────────────────────────────────────────────────────
+
+/// One line of the history: the row, and what could be read from it.
+class HistoryEntry {
+  const HistoryEntry(this.item, this.note);
+  final InboxItem item;
+
+  /// Null when the note could not be opened on this phone.
+  final PushNote? note;
+}
+
+class HistoryState {
+  const HistoryState({
+    this.entries = const [],
+    this.cursor,
+    this.loading = false,
+    this.error,
+  });
+
+  final List<HistoryEntry> entries;
+  final String? cursor;
+  final bool loading;
+  final String? error;
+
+  bool get hasMore => cursor != null;
+
+  HistoryState copyWith({
+    List<HistoryEntry>? entries,
+    String? cursor,
+    bool clearCursor = false,
+    bool? loading,
+    String? error,
+    bool clearError = false,
+  }) =>
+      HistoryState(
+        entries: entries ?? this.entries,
+        cursor: clearCursor ? null : (cursor ?? this.cursor),
+        loading: loading ?? this.loading,
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+class HistoryController extends Notifier<HistoryState> {
+  PushApi get _api => ref.read(pushApiProvider);
+  PushKeyStore get _keys => ref.read(pushKeyStoreProvider);
+
+  @override
+  HistoryState build() => const HistoryState();
+
+  Future<void> refresh() async {
+    state = const HistoryState(loading: true);
+    await _page(null, replace: true);
+  }
+
+  Future<void> more() async {
+    final c = state.cursor;
+    if (c == null || state.loading) return;
+    state = state.copyWith(loading: true);
+    await _page(c, replace: false);
+  }
+
+  Future<void> _page(String? before, {required bool replace}) async {
+    try {
+      final id = await _keys.deviceId();
+      final page = await _api.getInbox(id, before: before);
+      final identity = await _keys.existingIdentity();
+      final entries = <HistoryEntry>[];
+      for (final item in page.items) {
+        entries.add(HistoryEntry(item, _open(identity, item)));
+        // Opening a note is real work: let the screen draw between them.
+        await Future<void>.delayed(Duration.zero);
+      }
+      state = state.copyWith(
+        entries: replace ? entries : [...state.entries, ...entries],
+        cursor: page.cursor,
+        clearCursor: page.cursor == null,
+        loading: false,
+        clearError: true,
+      );
+    } catch (e) {
+      state = state.copyWith(loading: false, error: _why(e));
+    }
+  }
+
+  PushNote? _open(PushIdentity? identity, InboxItem item) {
+    if (identity == null) return null;
+    try {
+      final plain = PushSeal.open(
+        privateD: identity.privateD,
+        publicPoint: identity.publicPoint,
+        sealed: item.sealed,
+        deviceId: identity.deviceId,
+        kind: item.kind,
+      );
+      return PushNote.fromPlaintext(plain);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> delete(String id) async {
+    try {
+      await _api.deleteInboxItem(await _keys.deviceId(), id);
+      state = state.copyWith(entries: state.entries.where((e) => e.item.id != id).toList());
+    } catch (e) {
+      state = state.copyWith(error: _why(e));
+    }
+  }
+
+  Future<void> clear() async {
+    try {
+      await _api.clearInbox(await _keys.deviceId());
+      state = const HistoryState();
+    } catch (e) {
+      state = state.copyWith(error: _why(e));
+    }
+  }
+}
+
+final historyControllerProvider = NotifierProvider<HistoryController, HistoryState>(HistoryController.new);

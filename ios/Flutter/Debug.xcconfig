@@ -1,2 +1,9 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
+
+// Push notifications. Turn this on (remove the two slashes) once the app's
+// identifier has the Push Notifications capability and the provisioning
+// profile used to sign was made after that: without both, signing fails.
+// The build then carries the aps-environment entitlement; Xcode and the
+// export step make it "production" for App Store and TestFlight builds.
+// CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements
