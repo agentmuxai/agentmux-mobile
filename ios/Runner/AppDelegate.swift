@@ -63,6 +63,9 @@ import UserNotifications
       self?.deviceKeys.handle(call, result)
     }
     push.attach(engineBridge.applicationRegistrar.messenger())
+    // A phone that already allowed notifications gets its token again at every
+    // launch, and new ones when Apple replaces it.
+    push.registerIfAuthorized()
   }
 }
 
@@ -83,6 +86,19 @@ final class PushBridge {
       self?.handle(call, result)
     }
     self.channel = channel
+  }
+
+  /// Registers with Apple's push service when the person already allowed
+  /// notifications (the permission prompt only runs the first time).
+  func registerIfAuthorized() {
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+      switch settings.authorizationStatus {
+      case .authorized, .provisional, .ephemeral:
+        DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+      default:
+        break
+      }
+    }
   }
 
   func tokenReceived(_ data: Data) {
@@ -110,6 +126,9 @@ final class PushBridge {
         }
       }
     case "token":
+      // No token yet (the launch registration has not answered): ask again; it
+      // arrives as a "token" call to Dart.
+      if lastToken == nil { registerIfAuthorized() }
       result(lastToken)
     case "takeLaunchOpen":
       let was = openedBeforeAttached

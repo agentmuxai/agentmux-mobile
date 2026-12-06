@@ -111,8 +111,18 @@ class PushController extends Notifier<PushState> {
 
   /// At sign-in and at launch: when this phone was turned on before, register
   /// again (the token may have changed) and read the controls.
+  ///
+  /// Called each time Settings opens, so a phone that is already on (or being
+  /// turned on) is not registered again and its controls do not turn into a
+  /// spinner: it only reads the controls again, quietly. A new token is
+  /// registered when the system sends one.
   Future<void> load() async {
     if (!_platform.supported) return;
+    if (state.status == PushStatus.working) return;
+    if (state.status == PushStatus.on) {
+      await _readControls();
+      return;
+    }
     try {
       final facts = await _platform.deviceFacts();
       state = state.copyWith(timeZone: facts.timeZone);

@@ -138,6 +138,46 @@ void main() {
       expect(r.api.registrations.single.deviceId, vectorDeviceId);
     });
 
+    test('opening Settings again does not register again or show a spinner', () async {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      await r.push.load();
+      expect(r.state.status, PushStatus.on);
+      final statuses = <PushStatus>[];
+      r.container.listen(pushControllerProvider, (_, s) => statuses.add(s.status));
+      r.api.log.clear();
+      await r.push.load();
+      await r.push.load();
+      expect(statuses.where((s) => s != PushStatus.on), isEmpty);
+      expect(r.api.log, isNot(contains('register')));
+      expect(r.api.registrations, hasLength(1));
+      // It still reads the controls, so another phone's change shows up.
+      expect(r.api.log, contains('get-prefs'));
+      expect(r.state.status, PushStatus.on);
+    });
+
+    test('a load that is already running is not started twice', () async {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      final first = r.push.load();
+      await Future<void>.delayed(Duration.zero);
+      await r.push.load();
+      await first;
+      expect(r.api.registrations, hasLength(1));
+    });
+
+    test('a phone that failed or was unconfigured tries again on load', () async {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      r.platform.current = null;
+      await r.push.load();
+      expect(r.state.status, PushStatus.notConfigured);
+      r.platform.current = const PushToken(platform: 'ios', token: 'aa11', apnsEnv: 'sandbox');
+      await r.push.load();
+      expect(r.state.status, PushStatus.on);
+      expect(r.api.registrations, hasLength(1));
+    });
+
     test('a phone never turned on stays off and asks nothing', () async {
       final r = Rig();
       await r.push.load();
