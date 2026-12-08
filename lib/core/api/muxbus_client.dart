@@ -13,6 +13,7 @@ import '../models/message.dart';
 import '../models/usage.dart';
 import '../push/push_api.dart';
 import '../push/push_models.dart';
+import 'cloud_refusal.dart';
 import 'muxbus_api_base.dart';
 
 const _apiBase = muxbusApiBase;
@@ -33,8 +34,15 @@ enum DeleteAccountOutcome {
 }
 
 class MuxbusClient implements PushApi {
-  /// [httpClientAdapter] replaces the network in tests.
-  MuxbusClient(this._auth, {HttpClientAdapter? httpClientAdapter}) {
+  /// [httpClientAdapter] replaces the network in tests. [onRefusal] is told of
+  /// every call the Cloud refuses for lack of free allowance (see
+  /// [CloudRefusal]), so the app can say so to the person; the call still
+  /// fails for its caller as before.
+  MuxbusClient(
+    this._auth, {
+    HttpClientAdapter? httpClientAdapter,
+    void Function(CloudRefusal refusal)? onRefusal,
+  }) {
     _dio = Dio(BaseOptions(
       baseUrl: _apiBase,
       connectTimeout: const Duration(seconds: 10),
@@ -42,6 +50,7 @@ class MuxbusClient implements PushApi {
     ));
     if (httpClientAdapter != null) _dio.httpClientAdapter = httpClientAdapter;
     _dio.interceptors.add(_AuthInterceptor(_auth, _dio, _refreshMutex));
+    if (onRefusal != null) _dio.interceptors.add(_RefusalInterceptor(onRefusal));
   }
 
   final AuthRepository _auth;
@@ -270,6 +279,24 @@ class MuxbusClient implements PushApi {
         _ => DeleteAccountOutcome.failed,
       };
     }
+  }
+}
+
+// ── Free-allowance refusals ──────────────────────────────────────────────────
+
+/// Passes a Cloud refusal for lack of free allowance to [_onRefusal], then lets
+/// the error go on to the caller unchanged.
+class _RefusalInterceptor extends Interceptor {
+  _RefusalInterceptor(this._onRefusal);
+
+  final void Function(CloudRefusal refusal) _onRefusal;
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    final res = err.response;
+    final refusal = CloudRefusal.fromResponse(res?.statusCode, res?.data);
+    if (refusal != null) _onRefusal(refusal);
+    handler.next(err);
   }
 }
 

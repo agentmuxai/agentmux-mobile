@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/api/api_provider.dart';
+import 'core/api/cloud_refusal.dart';
 import 'core/auth/auth_provider.dart';
 import 'core/push/push_service.dart';
 import 'core/discovery/models/lan_instance.dart';
@@ -28,6 +30,7 @@ import 'features/terminal/terminal_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/usage/usage_screen.dart';
 import 'shared/theme/app_theme.dart';
+import 'shared/widgets/cloud_refusal_sheet.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
@@ -228,6 +231,15 @@ class AgentMuxApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final router = _buildRouter(authState);
+
+    // A call AgentMux Cloud refused for lack of free allowance: say so once,
+    // in the Cloud's own words.
+    ref.listen<CloudRefusal?>(cloudRefusalProvider, (_, refusal) {
+      if (refusal == null) return;
+      ref.read(cloudRefusalProvider.notifier).state = null;
+      final context = _rootNavigatorKey.currentContext;
+      if (context != null) showCloudRefusalSheet(context, refusal);
+    });
 
     return MaterialApp.router(
       title: 'AgentMux',
