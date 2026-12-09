@@ -44,8 +44,13 @@ typedef LegacyFleetInfo = ({
 /// The fleet route refused this device: it is not paired with the computer
 /// (HTTP 403, reason `not_paired`). The device has to pair again.
 class FleetNotPaired implements Exception {
-  const FleetNotPaired(this.route);
+  const FleetNotPaired(this.route, {this.said = false});
   final String route;
+
+  /// The body said so (`reason: not_paired`). False when the 403 had no
+  /// readable reason (a proxy, a portal, a cut-off answer): worth telling
+  /// the person, not worth marking a pairing refused.
+  final bool said;
 
   @override
   String toString() => 'FleetNotPaired($route)';
@@ -178,8 +183,8 @@ class HttpFleetTransport implements FleetTransport {
         } on DioException catch (e, st) {
           if (_unsupported(e.response?.statusCode)) {
             out.addError(const FleetFeedUnsupported('fleet/events'), st);
-          } else if (await _refusedAsUnpaired(e)) {
-            out.addError(const FleetNotPaired('fleet/events'), st);
+          } else if (await _refusal(e) case final said?) {
+            out.addError(FleetNotPaired('fleet/events', said: said), st);
           } else {
             out.addError(e, st);
           }
@@ -218,19 +223,21 @@ class HttpFleetTransport implements FleetTransport {
       if (_unsupported(e.response?.statusCode)) {
         throw const FleetFeedUnsupported('fleet');
       }
-      if (await _refusedAsUnpaired(e)) throw const FleetNotPaired('fleet');
+      if (await _refusal(e) case final said?) {
+        throw FleetNotPaired('fleet', said: said);
+      }
       rethrow;
     }
   }
 
-  /// Whether [e] is the computer saying this device is not paired with it:
-  /// a 403 whose body says `not_paired`. These two routes answer 403 for
-  /// nothing else (a wrong LAN key is 401); a 403 whose body cannot be read
-  /// in time still counts, so the person is told to pair rather than shown a
-  /// silent empty list.
-  Future<bool> _refusedAsUnpaired(DioException e) async {
+  /// Whether [e] is a refusal for not being paired: null when it is not one,
+  /// true when the body says `not_paired`, false for a 403 that says nothing
+  /// readable. These two routes answer 403 for nothing else (a wrong LAN key
+  /// is 401), so the latter still tells the person to pair rather than
+  /// showing a silent empty list; only a body that says so is proof.
+  Future<bool?> _refusal(DioException e) async {
     final res = e.response;
-    if (res == null || res.statusCode != 403) return false;
+    if (res == null || res.statusCode != 403) return null;
     final data = res.data;
     Object? body = data;
     if (data is ResponseBody) {
@@ -243,15 +250,15 @@ class HttpFleetTransport implements FleetTransport {
         }
         body = _tryJson(utf8.decode(bytes, allowMalformed: true));
       } catch (_) {
-        return true;
+        return false;
       }
     } else if (data is String) {
       body = _tryJson(data);
     }
     if (body is Map && body['reason'] is String) {
-      return body['reason'] == 'not_paired';
+      return body['reason'] == 'not_paired' ? true : null;
     }
-    return true;
+    return false;
   }
 
   @override

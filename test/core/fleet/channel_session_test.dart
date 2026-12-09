@@ -255,12 +255,13 @@ void main() {
 
     test('a refusal as not paired is reported as such and retried slowly', () {
       fakeAsync((async) {
-        t.eventsError = const FleetNotPaired('fleet/events');
+        t.eventsError = const FleetNotPaired('fleet/events', said: true);
         session = make()..start();
         async.flushMicrotasks();
         expect(updates.single, isA<SessionFailure>());
         expect((updates.single as SessionFailure).error,
             ChannelError.notPaired);
+        expect((updates.single as SessionFailure).confirmed, isTrue);
         async.elapse(const Duration(seconds: 30));
         expect(updates, hasLength(1));
         async.elapse(const Duration(seconds: 40));

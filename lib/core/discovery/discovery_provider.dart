@@ -528,9 +528,13 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       onUpdate: (u) {
         if (_disposed || _sessions[id] != session) return;
         _store = _store.apply(id, u, clock.now());
-        if (u case SessionFailure(error: ChannelError.notPaired)) {
-          // The computer says this device is not paired with it: the
+        if (u case SessionFailure(
+          error: ChannelError.notPaired,
+          confirmed: true,
+        )) {
+          // The computer said this device is not paired with it: the
           // existing "Pair again" (a channel never paired shows the error).
+          // A 403 with no readable reason shows the row's error alone.
           final paired = _pairingOf(id);
           if (paired != null && !paired.invalid) {
             unawaited(

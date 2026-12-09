@@ -106,7 +106,7 @@ void main() {
         () async {
       await expectLater(
         _transport(_Adapter([_notPaired], status: 403, endAfterBody: true)).poll(),
-        throwsA(isA<FleetNotPaired>()),
+        throwsA(isA<FleetNotPaired>().having((e) => e.said, 'said', isTrue)),
       );
       await expectLater(
         _transport(_Adapter([_notPaired], status: 403, endAfterBody: true))
@@ -116,12 +116,21 @@ void main() {
       );
     });
 
-    test('a 403 whose body cannot be read still reads as not paired',
-        () async {
+    test('only a body that says not_paired is proof of it', () async {
       await expectLater(
-        _transport(_Adapter(const [], status: 403, endAfterBody: true)).poll(),
-        throwsA(isA<FleetNotPaired>()),
+        _transport(_Adapter([_notPaired], status: 403, endAfterBody: true))
+            .poll(),
+        throwsA(isA<FleetNotPaired>().having((e) => e.said, 'said', isTrue)),
       );
+      // No readable reason (a proxy, a portal, a cut-off answer): still told
+      // to the person, but not proof.
+      for (final body in [const <String>[], const ['<html>blocked</html>'], const ['{"x":1}']]) {
+        await expectLater(
+          _transport(_Adapter(body, status: 403, endAfterBody: true)).poll(),
+          throwsA(
+              isA<FleetNotPaired>().having((e) => e.said, 'said', isFalse)),
+        );
+      }
     });
 
     test('a 403 for another reason, and a 401, stay plain errors', () async {
