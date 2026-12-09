@@ -11,8 +11,12 @@ import 'package:agentmux_mobile/core/fleet/sse.dart';
 /// Answers every request with [status] and the chunks of [body], then
 /// leaves the stream open (as a live SSE connection does) unless [endAfterBody].
 class _Adapter implements HttpClientAdapter {
-  _Adapter(this.body, {this.status = 200, this.endAfterBody = false});
+  _Adapter(this.body,
+      {this.status = 200,
+      this.endAfterBody = false,
+      this.contentType = 'application/json'});
   final List<String> body;
+  final String contentType;
   final int status;
   final bool endAfterBody;
   StreamController<Uint8List>? controller;
@@ -34,7 +38,7 @@ class _Adapter implements HttpClientAdapter {
     }
     if (endAfterBody) unawaited(c.close());
     return ResponseBody(c.stream, status, headers: {
-      Headers.contentTypeHeader: ['application/json'],
+      Headers.contentTypeHeader: [contentType],
     });
   }
 
@@ -124,9 +128,15 @@ void main() {
       );
       // No readable reason (a proxy, a portal, a cut-off answer): still told
       // to the person, but not proof.
-      for (final body in [const <String>[], const ['<html>blocked</html>'], const ['{"x":1}']]) {
+      final unreadable = [
+        _Adapter(const [], status: 403, endAfterBody: true),
+        _Adapter(const ['<html>blocked</html>'],
+            status: 403, endAfterBody: true, contentType: 'text/html'),
+        _Adapter(const ['{"x":1}'], status: 403, endAfterBody: true),
+      ];
+      for (final adapter in unreadable) {
         await expectLater(
-          _transport(_Adapter(body, status: 403, endAfterBody: true)).poll(),
+          _transport(adapter).poll(),
           throwsA(
               isA<FleetNotPaired>().having((e) => e.said, 'said', isFalse)),
         );
