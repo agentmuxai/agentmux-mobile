@@ -90,12 +90,13 @@ typedef FleetTransportFactory = FleetTransport Function(
   String address,
   int port,
   String authKey,
+  String? Function() viewerToken,
 );
 
 /// How sessions reach a channel; overridden in tests.
 final fleetTransportFactoryProvider = Provider<FleetTransportFactory>(
-  (_) => (address, port, authKey) =>
-      HttpFleetTransport(address, port, authKey),
+  (_) => (address, port, authKey, viewerToken) =>
+      HttpFleetTransport(address, port, authKey, viewerToken: viewerToken),
 );
 
 final networkSnapshotProvider =
@@ -180,7 +181,16 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   DiscoveryState build() {
     ref.onDispose(_dispose);
     // Pairing or unpairing changes what the host cards show.
-    ref.listen(pairedHostsProvider, (_, __) => _scheduleEmit());
+    ref.listen(pairedHostsProvider, (_, __) {
+      // A pairing made again ends the wait of a channel that said "not
+      // paired", so the new token is tried now, not after the retry delay.
+      for (final entry in _sessions.entries) {
+        if (_store.records[entry.key]?.error == ChannelError.notPaired) {
+          entry.value.resync();
+        }
+      }
+      _scheduleEmit();
+    });
     if (ref.read(followAppLifecycleProvider)) {
       _lifecycle = AppLifecycleListener(onPause: _pause, onResume: _resume);
     }
@@ -508,6 +518,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         r.address,
         r.port,
         r.authKey,
+        () => _pairingOf(id)?.token,
       ),
       // A full-key connection reads /agentmux/discovery, which also reports
       // the machine's other channels; a LAN (lan_key) one uses the fleet feed.
@@ -517,11 +528,37 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       onUpdate: (u) {
         if (_disposed || _sessions[id] != session) return;
         _store = _store.apply(id, u, clock.now());
+        if (u case SessionFailure(
+          error: ChannelError.notPaired,
+          confirmed: true,
+        )) {
+          // The computer said this device is not paired with it: the
+          // existing "Pair again" (a channel never paired shows the error).
+          // A 403 with no readable reason shows the row's error alone.
+          final paired = _pairingOf(id);
+          if (paired != null && !paired.invalid) {
+            unawaited(
+                ref.read(pairedHostsProvider.notifier).markInvalid(paired.id));
+          }
+        }
         _scheduleEmit();
       },
     );
     _sessions[id] = session;
     session.start();
+  }
+
+  /// This device's pairing with the computer a session reads, from what is
+  /// known of it now; its token goes on the fleet routes.
+  PairedHost? _pairingOf(String id) {
+    final r = _store.records[id];
+    if (r == null) return null;
+    return pairedHostFor(
+      installId: r.installId,
+      hostname: r.hostname,
+      channel: r.channel,
+      paired: ref.read(pairedHostsProvider),
+    );
   }
 
   void _tick() {

@@ -58,10 +58,16 @@ class _FakeHost {
   final agents = <int, List<String>>{};
   final connects = <int, int>{};
   final dead = <int>{};
+
+  /// The viewer token each stream was opened with (null: none), and, when
+  /// set, the refusal every stream is answered with.
+  final tokens = <String?>[];
+  Object? refusal;
   final open = <int, List<StreamController<FleetSnapshot?>>>{};
 
-  FleetTransport transport(String address, int port, String key) =>
-      _HostTransport(this, port);
+  FleetTransport transport(
+          String address, int port, String key, String? Function() token) =>
+      _HostTransport(this, port, token);
 
   void kill(int port) {
     dead.add(port);
@@ -73,9 +79,10 @@ class _FakeHost {
 }
 
 class _HostTransport implements FleetTransport {
-  _HostTransport(this.host, this.port);
+  _HostTransport(this.host, this.port, this.token);
   final _FakeHost host;
   final int port;
+  final String? Function() token;
 
   DioException get _down => DioException(
         requestOptions: RequestOptions(path: '/agentmux/fleet/events'),
@@ -85,6 +92,9 @@ class _HostTransport implements FleetTransport {
   @override
   Stream<FleetSnapshot?> events({String? lastEventId}) {
     host.connects.update(port, (n) => n + 1, ifAbsent: () => 1);
+    host.tokens.add(token());
+    final refusal = host.refusal;
+    if (refusal != null) return Stream.error(refusal);
     if (host.dead.contains(port)) return Stream.error(_down);
     final c = StreamController<FleetSnapshot?>();
     host.open.putIfAbsent(port, () => []).add(c);
@@ -692,6 +702,58 @@ void main() {
         final writes = store.writes;
         async.elapse(const Duration(seconds: 30));
         expect(store.writes, writes);
+      });
+    });
+
+    test('its token goes on the fleet route of the channel it is paired with',
+        () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(host.tokens, isNotEmpty);
+        expect(host.tokens.toSet(), {'amxv_testtoken'});
+      });
+    });
+
+    test('a channel with no pairing sends no token', () {
+      fakeAsync((async) {
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(host.tokens, isNotEmpty);
+        expect(host.tokens.toSet(), {null});
+      });
+    });
+
+    test('a refusal that says not_paired marks the pairing to pair again', () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        host.refusal = const FleetNotPaired('fleet/events', said: true);
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(container.read(pairedHostsProvider).single.invalid, isTrue);
+        final s = container.read(discoveryProvider) as DiscoveryResults;
+        expect(s.hosts.single.channels.single.error, ChannelError.notPaired);
+      });
+    });
+
+    test('a 403 with no readable reason shows the error, keeps the pairing',
+        () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        host.refusal = const FleetNotPaired('fleet/events');
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(container.read(pairedHostsProvider).single.invalid, isFalse);
+        final s = container.read(discoveryProvider) as DiscoveryResults;
+        expect(s.hosts.single.channels.single.error, ChannelError.notPaired);
       });
     });
 

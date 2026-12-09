@@ -41,6 +41,21 @@ typedef LegacyFleetInfo = ({
   List<LanAgent> agents,
 });
 
+/// The fleet route refused this device: it is not paired with the computer
+/// (HTTP 403, reason `not_paired`). The device has to pair again.
+class FleetNotPaired implements Exception {
+  const FleetNotPaired(this.route, {this.said = false});
+  final String route;
+
+  /// The body said so (`reason: not_paired`). False when the 403 had no
+  /// readable reason (a proxy, a portal, a cut-off answer): worth telling
+  /// the person, not worth marking a pairing refused.
+  final bool said;
+
+  @override
+  String toString() => 'FleetNotPaired($route)';
+}
+
 /// How a session talks to one channel. An interface so the session's
 /// timing and fallback logic can be tested against a scripted fake.
 abstract class FleetTransport {
@@ -60,9 +75,13 @@ abstract class FleetTransport {
   Future<LegacyFleetInfo> legacy();
 }
 
-/// [FleetTransport] over HTTP to `http://address:port` with `X-AuthKey`.
+/// [FleetTransport] over HTTP to `http://address:port` with `X-AuthKey`, and,
+/// when this device is paired with the computer, its viewer token as
+/// `Authorization: Bearer` (the fleet routes need both once the computer's
+/// grace for unpaired phones ends).
 class HttpFleetTransport implements FleetTransport {
-  HttpFleetTransport(this.address, this.port, this.authKey, {Dio? dio})
+  HttpFleetTransport(this.address, this.port, this.authKey,
+      {Dio? dio, this.viewerToken})
       : _dio = dio ??
             Dio(BaseOptions(
               baseUrl: 'http://$address:$port',
@@ -74,7 +93,18 @@ class HttpFleetTransport implements FleetTransport {
   final String address;
   final int port;
   final String authKey;
+
+  /// The viewer token of this device's pairing with the computer, read on
+  /// every request, so a pairing made or redone while a session runs is used
+  /// at once. Null (or a null answer) sends none.
+  final String? Function()? viewerToken;
   final Dio _dio;
+
+  Map<String, String> _tokenHeader() {
+    final token = viewerToken?.call();
+    if (token == null || token.isEmpty) return const {};
+    return {'Authorization': 'Bearer $token'};
+  }
 
   /// One client for the session's lifetime: a new one per poll would leave a
   /// connection pool behind every few seconds.
@@ -105,6 +135,7 @@ class HttpFleetTransport implements FleetTransport {
               headers: {
                 'Accept': 'text/event-stream',
                 if (lastEventId != null) 'Last-Event-ID': lastEventId,
+                ..._tokenHeader(),
               },
             ),
           );
@@ -152,6 +183,8 @@ class HttpFleetTransport implements FleetTransport {
         } on DioException catch (e, st) {
           if (_unsupported(e.response?.statusCode)) {
             out.addError(const FleetFeedUnsupported('fleet/events'), st);
+          } else if (await _refusal(e) case final said?) {
+            out.addError(FleetNotPaired('fleet/events', said: said), st);
           } else {
             out.addError(e, st);
           }
@@ -175,7 +208,10 @@ class HttpFleetTransport implements FleetTransport {
       final res = await _dio.get<Object>(
         '/agentmux/fleet',
         options: Options(
-          headers: {if (etag != null) 'If-None-Match': '"$etag"'},
+          headers: {
+            if (etag != null) 'If-None-Match': '"$etag"',
+            ..._tokenHeader(),
+          },
           validateStatus: (s) => s != null && (s < 300 || s == 304),
         ),
       );
@@ -187,8 +223,42 @@ class HttpFleetTransport implements FleetTransport {
       if (_unsupported(e.response?.statusCode)) {
         throw const FleetFeedUnsupported('fleet');
       }
+      if (await _refusal(e) case final said?) {
+        throw FleetNotPaired('fleet', said: said);
+      }
       rethrow;
     }
+  }
+
+  /// Whether [e] is a refusal for not being paired: null when it is not one,
+  /// true when the body says `not_paired`, false for a 403 that says nothing
+  /// readable. These two routes answer 403 for nothing else (a wrong LAN key
+  /// is 401), so the latter still tells the person to pair rather than
+  /// showing a silent empty list; only a body that says so is proof.
+  Future<bool?> _refusal(DioException e) async {
+    final res = e.response;
+    if (res == null || res.statusCode != 403) return null;
+    final data = res.data;
+    Object? body = data;
+    if (data is ResponseBody) {
+      try {
+        final bytes = <int>[];
+        await for (final chunk
+            in data.stream.timeout(const Duration(seconds: 2))) {
+          bytes.addAll(chunk);
+          if (bytes.length > 4096) break;
+        }
+        body = _tryJson(utf8.decode(bytes, allowMalformed: true));
+      } catch (_) {
+        return false;
+      }
+    } else if (data is String) {
+      body = _tryJson(data);
+    }
+    if (body is Map && body['reason'] is String) {
+      return body['reason'] == 'not_paired' ? true : null;
+    }
+    return false;
   }
 
   @override
