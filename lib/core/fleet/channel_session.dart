@@ -11,7 +11,14 @@ import 'fleet_transport.dart';
 
 /// Why a channel could not be read. Shown to the user as such, never as an
 /// empty agent list (spec P12).
-enum ChannelError { unreachable, unauthorized }
+enum ChannelError {
+  unreachable,
+  unauthorized,
+
+  /// The computer says this device is not paired with it (the fleet routes'
+  /// 403): pair again.
+  notPaired,
+}
 
 /// How a session is currently reading its channel.
 enum SessionMode {
@@ -189,6 +196,10 @@ class ChannelSession {
         _mode = _mode == SessionMode.stream
             ? SessionMode.poll
             : SessionMode.legacy;
+      } on FleetNotPaired {
+        if (_stopped) return;
+        _report(const SessionFailure(ChannelError.notPaired));
+        await _wait(unauthorizedRetry);
       } on DioException catch (e) {
         if (_stopped) return;
         if (e.response?.statusCode == 401) {

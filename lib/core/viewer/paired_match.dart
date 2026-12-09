@@ -58,6 +58,32 @@ PairingMatch? matchPairing(
   );
 }
 
+/// The pairing a fleet session sends its viewer token from: the one for the
+/// install (install id) the session reads, else the same hostname and
+/// channel name. The same rules as [matchPairing], on what the session
+/// knows about its endpoint; two known, different install ids are two
+/// installs whatever the names say.
+PairedHost? pairedHostFor({
+  required String? installId,
+  required String hostname,
+  required String? channel,
+  required List<PairedHost> paired,
+}) {
+  if (paired.isEmpty) return null;
+  if (installId != null) {
+    for (final p in paired) {
+      if (p.installId == installId) return p;
+    }
+  }
+  final name = hostname.toLowerCase();
+  if (name.isEmpty || channel == null) return null;
+  for (final p in paired) {
+    if (installId != null && p.installId != null) continue;
+    if (p.channel == channel && p.hostname.toLowerCase() == name) return p;
+  }
+  return null;
+}
+
 /// [hosts] with each channel's pairing filled in.
 ///
 /// A channel read from a pairing ([ChannelNode.pairedId], a paired computer

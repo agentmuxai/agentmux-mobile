@@ -47,6 +47,61 @@ ChannelNode _only(List<FleetEntry> entries) =>
     buildHostTrees(entries).single.channels.single;
 
 void main() {
+  group('pairedHostFor (the token a fleet session sends)', () {
+    test('by install id, whatever the names', () {
+      final p = pairedHostFor(
+        installId: testInstallId,
+        hostname: 'renamed',
+        channel: 'renamed',
+        paired: [testPairedHost()],
+      );
+      expect(p?.id, 'p1');
+    });
+
+    test('without an install id, by hostname (any case) and channel', () {
+      final paired = [testPairedHost(installId: null)];
+      expect(
+        pairedHostFor(
+                installId: null,
+                hostname: 'HOST-A',
+                channel: 'stable',
+                paired: paired)
+            ?.id,
+        'p1',
+      );
+      expect(
+        pairedHostFor(
+            installId: null,
+            hostname: 'host-a',
+            channel: 'beta',
+            paired: paired),
+        isNull,
+      );
+    });
+
+    test('two known, different install ids are two installs', () {
+      expect(
+        pairedHostFor(
+            installId: 'other-install',
+            hostname: 'host-a',
+            channel: 'stable',
+            paired: [testPairedHost()]),
+        isNull,
+      );
+    });
+
+    test('nothing paired, nothing sent', () {
+      expect(
+        pairedHostFor(
+            installId: testInstallId,
+            hostname: 'host-a',
+            channel: 'stable',
+            paired: const []),
+        isNull,
+      );
+    });
+  });
+
   test('matched by install id, whatever the names', () {
     final c = _only([_lan(hostname: 'renamed', channel: 'renamed')]);
     final m = matchPairing(c, [testPairedHost()]);

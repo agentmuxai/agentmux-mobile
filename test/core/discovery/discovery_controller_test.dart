@@ -60,7 +60,8 @@ class _FakeHost {
   final dead = <int>{};
   final open = <int, List<StreamController<FleetSnapshot?>>>{};
 
-  FleetTransport transport(String address, int port, String key) =>
+  FleetTransport transport(
+          String address, int port, String key, String? Function() token) =>
       _HostTransport(this, port);
 
   void kill(int port) {

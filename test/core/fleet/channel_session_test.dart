@@ -253,6 +253,22 @@ void main() {
       });
     });
 
+    test('a refusal as not paired is reported as such and retried slowly', () {
+      fakeAsync((async) {
+        t.eventsError = const FleetNotPaired('fleet/events');
+        session = make()..start();
+        async.flushMicrotasks();
+        expect(updates.single, isA<SessionFailure>());
+        expect((updates.single as SessionFailure).error,
+            ChannelError.notPaired);
+        async.elapse(const Duration(seconds: 30));
+        expect(updates, hasLength(1));
+        async.elapse(const Duration(seconds: 40));
+        expect(updates, hasLength(2));
+        session.stop();
+      });
+    });
+
     test('a 401 is reported as unauthorized and retried slowly', () {
       fakeAsync((async) {
         t.eventsError = _status(401);
