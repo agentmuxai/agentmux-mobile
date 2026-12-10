@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The status-bar icon of a notification: the mark in one colour on nothing, which the system draws as a shape. Written by scripts/gen-mobile-icons.mjs from assets/icon/agentmux-mark.svg; do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2,2h20v5.714h-20z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M2,9.143h10v12.857h-10z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M13.429,9.143h8.571v5.714h-8.571z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M13.429,16.286h8.571v5.714h-8.571z" />
+</vector>

@@ -192,6 +192,31 @@ ${paths}
 `;
 }
 
+/**
+ * The status-bar icon of a notification: 24 dp, the mark alone in one colour (the system draws only its shape, so no
+ * plate), `STATUS_MARK_DP` a side with the rest as margin. The launcher mipmap is a coloured plate and shows as a blank
+ * square there.
+ */
+export const STATUS_DP = 24;
+export const STATUS_MARK_DP = 20;
+export function statusBarXml(rects) {
+    const k = STATUS_MARK_DP / GRID;
+    const off = (STATUS_DP - STATUS_MARK_DP) / 2;
+    const paths = rects
+        .map((r) => `    <path android:fillColor="#FFFFFFFF" android:pathData="M${num(off + r.x * k)},${num(off + r.y * k)}h${num(r.w * k)}v${num(r.h * k)}h${num(-r.w * k)}z" />`)
+        .join("\n");
+    return `<?xml version="1.0" encoding="utf-8"?>
+<!-- The status-bar icon of a notification: the mark in one colour on nothing, which the system draws as a shape. Written by scripts/gen-mobile-icons.mjs from assets/icon/agentmux-mark.svg; do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="${STATUS_DP}dp"
+    android:height="${STATUS_DP}dp"
+    android:viewportWidth="${STATUS_DP}"
+    android:viewportHeight="${STATUS_DP}">
+${paths}
+</vector>
+`;
+}
+
 const ADAPTIVE_XML = `<?xml version="1.0" encoding="utf-8"?>
 <!-- The adaptive launcher icon: lavender background, navy mark, and a one-colour layer the system tints for themed icons.
      Written by scripts/gen-mobile-icons.mjs; do not edit by hand. -->
@@ -265,6 +290,7 @@ export function outputs(root = ROOT) {
         path: `${res}/drawable/ic_launcher_monochrome.xml`,
         bytes: Buffer.from(layerXml(rects, "#FF000000", "The adaptive icon's themed layer: the mark in one colour, which the system tints.")),
     });
+    out.push({ path: `${res}/drawable/ic_stat_agentmux.xml`, bytes: Buffer.from(statusBarXml(rects)) });
     for (const [density, size] of Object.entries(ANDROID_LEGACY)) png(`${res}/mipmap-${density}/ic_launcher.png`, drawIcon(rects, size, LAVENDER, NAVY, IOS_MARK, 0.2237), true);
 
     png("assets/icon/icon.png", drawIcon(rects, 1024, LAVENDER, NAVY), false);
