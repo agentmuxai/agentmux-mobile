@@ -54,7 +54,7 @@ class AmxMessagingService : FirebaseMessagingService() {
                 context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(context, if (urgent) CHANNEL_URGENT else CHANNEL_NOTES)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_agentmux)
                 .setContentTitle("AgentMux")
                 .setContentText(genericText(kind))
                 .setAutoCancel(true)
