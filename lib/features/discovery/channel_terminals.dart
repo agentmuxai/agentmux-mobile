@@ -7,6 +7,7 @@ import '../../core/viewer/pairing_service.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
+import '../../core/viewer/pinned_tls.dart';
 
 /// What the channel list knows about a paired computer's terminals.
 sealed class ChannelPanes {
@@ -24,6 +25,11 @@ class PanesListed extends ChannelPanes {
 /// The computer's AgentMux can't list its panes (404).
 class PanesTooOld extends ChannelPanes {
   const PanesTooOld();
+}
+
+/// The computer's certificate is not the paired one.
+class PanesCertificateChanged extends ChannelPanes {
+  const PanesCertificateChanged();
 }
 
 /// The computer didn't answer.
@@ -70,8 +76,10 @@ final channelPanesProvider =
     return const PanesUnpaired();
   } on ViewerNotFound {
     return const PanesTooOld();
-  } catch (_) {
-    return const PanesUnreachable();
+  } catch (e) {
+    return isCertificateRefusal(e)
+        ? const PanesCertificateChanged()
+        : const PanesUnreachable();
   } finally {
     client.close();
   }
@@ -126,6 +134,11 @@ class ChannelTerminals extends ConsumerWidget {
           ],
         ),
       PanesTooOld() => _Note("This computer can't list its terminals: update AgentMux on it", indent: indent),
+      PanesCertificateChanged() => _Note(
+          '$certificateChangedText Tap to try again.',
+          indent: indent,
+          onTap: () => ref.invalidate(channelPanesProvider(key)),
+        ),
       PanesUnreachable() => _Note(
           "Couldn't list terminals · tap to try again",
           indent: indent,

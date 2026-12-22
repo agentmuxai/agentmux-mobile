@@ -6,8 +6,11 @@ import 'dart:typed_data';
 import 'package:agentmux_mobile/core/viewer/terminal_events.dart';
 import 'package:agentmux_mobile/core/viewer/viewer_client.dart';
 import 'package:agentmux_mobile/features/terminal/terminal_feed_controller.dart';
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../core/viewer/tls_errors.dart';
 
 /// Always the top of the backoff range, so waits are predictable.
 class _MaxRandom implements Random {
@@ -69,6 +72,26 @@ void main() {
   setUp(() {
     feed = _FakeFeed();
     unauthorized = 0;
+  });
+
+  test('a refused certificate says so, and keeps trying', () {
+    fakeAsync((async) {
+      feed.refuseWith = DioException(
+        requestOptions: RequestOptions(path: '/'),
+        error: refusedCertificate,
+      );
+      final c = controller()..start();
+      async.flushMicrotasks();
+      expect(c.connection, TerminalConnection.certificateChanged);
+      expect(unauthorized, 0, reason: 'the pairing stands');
+
+      feed.refuseWith = null;
+      async.elapse(const Duration(seconds: 2));
+      feed.last.add(_snapshot('hello'));
+      async.flushMicrotasks();
+      expect(c.connection, TerminalConnection.live);
+      c.dispose();
+    });
   });
 
   test('a snapshot at the desktop\'s size, then each write once', () {

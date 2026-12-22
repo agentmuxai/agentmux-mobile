@@ -12,6 +12,7 @@ import '../logging/app_logger.dart';
 import 'paired_host.dart';
 import 'pairing_service.dart';
 import 'viewer_client.dart';
+import 'pinned_tls.dart';
 
 /// One successful read of a paired computer's viewer listener.
 class PairedSnapshot {
@@ -248,9 +249,14 @@ class PairedHostPoller {
       result = const PairedPollFailed(ChannelError.viewingStopped);
       _log(host, "has stopped this device's viewing");
     } catch (e) {
-      result = const PairedPollFailed(ChannelError.unreachable);
-      // The type only: the token is never part of what is logged.
-      _log(host, 'unreachable (${e.runtimeType})');
+      if (isCertificateRefusal(e)) {
+        result = const PairedPollFailed(ChannelError.certificateChanged);
+        _log(host, 'has another certificate than the paired one');
+      } else {
+        result = const PairedPollFailed(ChannelError.unreachable);
+        // The type only: the token is never part of what is logged.
+        _log(host, 'unreachable (${e.runtimeType})');
+      }
     } finally {
       _inFlight.remove(id);
     }

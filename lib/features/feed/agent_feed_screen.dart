@@ -29,6 +29,7 @@ import 'tool_meta.dart';
 import 'transcript.dart';
 import 'transcript_view.dart';
 import 'working_row.dart';
+import '../../core/viewer/pinned_tls.dart';
 
 /// One agent's pane, live and read-only, over the pinned connection of a
 /// paired computer (`SPEC_AGENT_STATUS_AND_LIVE_PANE_FEED_2026_10_07.md` 6.2).
@@ -475,6 +476,17 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
             onPressed: _pairAgain,
           ),
         );
+      case FeedConnection.certificateChanged:
+        return _Message(
+          icon: Icons.gpp_maybe_outlined,
+          title: certificateChangedText,
+          detail: null,
+          action: FilledButton.icon(
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Pair again'),
+            onPressed: _pairAgain,
+          ),
+        );
       case FeedConnection.notFound:
         return const _Message(
           icon: Icons.visibility_off_outlined,
@@ -602,7 +614,10 @@ class ConnectionIndicator extends StatelessWidget {
       FeedConnection.connecting => ('Connecting…', context.palette.warning),
       FeedConnection.reconnecting => ('Reconnecting…', context.palette.warning),
       FeedConnection.paused => ('Paused', context.palette.textSecondary),
-      FeedConnection.unauthorized || FeedConnection.notFound => null,
+      FeedConnection.unauthorized ||
+      FeedConnection.certificateChanged ||
+      FeedConnection.notFound =>
+        null,
     };
     if (shown == null) return const SizedBox.shrink();
     final (label, color) = shown;

@@ -1,6 +1,7 @@
 import '../fleet/fleet_snapshot.dart';
 import '../fleet/fleet_transport.dart';
 import 'paired_host_source.dart';
+import 'pinned_tls.dart';
 import 'viewer_client.dart';
 
 /// [FleetTransport] for a paired computer found on the local network: its
@@ -30,6 +31,9 @@ class PairedFleetTransport implements FleetTransport {
       throw const FleetPairingRefused();
     } on ViewerStopped {
       throw const FleetViewingStopped();
+    } catch (e) {
+      if (isCertificateRefusal(e)) throw const FleetCertificateChanged();
+      rethrow;
     }
     // Hostname and channel stay as discovery has them: they are what ties the
     // channel to its pairing.

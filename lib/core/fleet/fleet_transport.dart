@@ -61,6 +61,15 @@ class FleetPairingRefused implements Exception {
   String toString() => 'FleetPairingRefused';
 }
 
+/// The paired computer's certificate is not the one it was paired with. The
+/// pairing stands.
+class FleetCertificateChanged implements Exception {
+  const FleetCertificateChanged();
+
+  @override
+  String toString() => 'FleetCertificateChanged';
+}
+
 /// The person at the paired computer stopped this device's viewing
 /// (`403 stopped_by_host`). The pairing stands.
 class FleetViewingStopped implements Exception {

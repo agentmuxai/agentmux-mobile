@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'tls_errors.dart';
+
 void main() {
   // Stand-in DER bytes; the pin is over whatever bytes the peer presents.
   final der = utf8.encode('a certificate, in DER');
@@ -43,6 +45,36 @@ void main() {
     expect(normalizeFingerprint(pin.toUpperCase()), pin);
     expect(normalizeFingerprint(null), isNull);
     expect(normalizeFingerprint('${pin}00'), isNull);
+  });
+
+  test('isCertificateRefusal: only a certificate that was refused', () {
+    final req = RequestOptions(path: '/');
+    expect(isCertificateRefusal(refusedCertificate), isTrue);
+    expect(
+      isCertificateRefusal(
+        DioException(requestOptions: req, error: refusedCertificate),
+      ),
+      isTrue,
+    );
+    expect(
+      isCertificateRefusal(DioException.badCertificate(requestOptions: req)),
+      isTrue,
+    );
+    expect(isCertificateRefusal(droppedHandshake), isFalse);
+    expect(
+      isCertificateRefusal(
+        DioException(requestOptions: req, error: droppedHandshake),
+      ),
+      isFalse,
+    );
+    expect(
+      isCertificateRefusal(const HandshakeException(
+        'Handshake error in client',
+        OSError('WRONG_VERSION_NUMBER(tls_record.cc:127)'),
+      )),
+      isFalse,
+    );
+    expect(isCertificateRefusal(StateError('x')), isFalse);
   });
 
   test('isPinRejection: a refused handshake or certificate', () {

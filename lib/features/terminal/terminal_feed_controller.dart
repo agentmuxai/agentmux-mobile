@@ -9,6 +9,7 @@ import 'package:xterm/xterm.dart';
 import '../../core/fleet/channel_session.dart';
 import '../../core/viewer/terminal_events.dart';
 import '../../core/viewer/viewer_client.dart';
+import '../../core/viewer/pinned_tls.dart';
 
 /// Opens the terminal feed, resuming after [lastEventId] when given.
 typedef TerminalSource = Stream<TerminalEvent?> Function({String? lastEventId});
@@ -32,6 +33,9 @@ enum TerminalConnection {
 
   /// The computer doesn't share its terminals (or stopped sharing them).
   notShared,
+
+  /// The computer's certificate is not the paired one; still being tried.
+  certificateChanged,
 }
 
 /// Keeps one terminal's live, read-only view: an xterm [Terminal] fed the
@@ -151,6 +155,7 @@ class TerminalFeedController extends ChangeNotifier {
   Future<void> _loop(int run) async {
     while (run == _run) {
       TerminalConnection? end;
+      var refused = false;
       try {
         end = await _streamOnce(run);
       } on ViewerUnauthorized {
@@ -164,8 +169,9 @@ class TerminalFeedController extends ChangeNotifier {
         // Resuming from the same place would be sent the same event again,
         // for ever: start over from a snapshot instead.
         _next = null;
-      } catch (_) {
+      } catch (e) {
         // Any other failure is a lost connection: back off and retry.
+        refused = isCertificateRefusal(e);
       }
       if (run != _run) return;
       if (end != null) {
@@ -174,7 +180,9 @@ class TerminalFeedController extends ChangeNotifier {
         if (end == TerminalConnection.unauthorized) onUnauthorized?.call();
         return;
       }
-      _set(TerminalConnection.reconnecting);
+      _set(refused
+          ? TerminalConnection.certificateChanged
+          : TerminalConnection.reconnecting);
       await _wait(fullJitterBackoff(_attempt++, _random));
     }
   }

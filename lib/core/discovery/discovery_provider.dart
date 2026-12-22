@@ -30,6 +30,7 @@ import 'mdns_scanner.dart';
 import 'models/lan_instance.dart';
 import 'network_environment.dart';
 import 'udp_broadcast_prober.dart';
+import '../viewer/pinned_tls.dart';
 
 // Compile-time constants injected by scripts/run-emulator.sh via --dart-define.
 // Empty strings in production / normal flutter run (no defines passed).
@@ -599,6 +600,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     final seen = r == null
         ? paired
         : paired.copyWith(host: r.address, port: r.viewerPort ?? paired.port);
+    Object? refused;
     if (seen.host != paired.host || seen.port != paired.port) {
       try {
         final snapshot = await fetch(seen);
@@ -610,11 +612,22 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         return snapshot;
       } on ViewerUnauthorized {
         rethrow;
-      } catch (_) {
+      } catch (e) {
         // Not this computer, or not answering there.
+        if (isCertificateRefusal(e)) refused = e;
       }
     }
-    return fetch(paired);
+    try {
+      return await fetch(paired);
+    } on ViewerUnauthorized {
+      rethrow;
+    } on ViewerStopped {
+      rethrow;
+    } catch (_) {
+      // A computer that moved and has another certificate is not just gone.
+      if (refused != null) throw refused;
+      rethrow;
+    }
   }
 
   void _tick() {
