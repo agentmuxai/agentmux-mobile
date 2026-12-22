@@ -17,7 +17,8 @@ abstract class DeviceKeyStore {
   Future<Uint8List> create(String alias);
 
   /// SHA-256 with ECDSA over [data], as a DER (ASN.1) signature. Throws
-  /// [DeviceKeyException] when the key is gone.
+  /// [DeviceKeyNotFound] when there is no key [alias], and
+  /// [DeviceKeyException] for any other failure (the phone is locked, say).
   Future<Uint8List> sign(String alias, Uint8List data);
 
   /// Removes the key [alias]; no error when there is none.
@@ -31,6 +32,12 @@ class DeviceKeyException implements Exception {
 
   @override
   String toString() => 'DeviceKeyException($message)';
+}
+
+/// The key store says it holds no key of that name: not merely that the key
+/// cannot be used now.
+class DeviceKeyNotFound extends DeviceKeyException {
+  const DeviceKeyNotFound() : super('no such key');
 }
 
 /// For a platform with no key store here: pairing then goes ahead without a

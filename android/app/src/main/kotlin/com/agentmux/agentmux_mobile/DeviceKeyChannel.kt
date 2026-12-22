@@ -35,6 +35,11 @@ class DeviceKeyChannel : MethodChannel.MethodCallHandler {
                         result.error("bad_args", "no data", null)
                         return
                     }
+                    // Its own code: the app makes a new key only for this.
+                    if (!keyStore().containsAlias(alias)) {
+                        result.error("no_key", "no key", null)
+                        return
+                    }
                     result.success(sign(alias, data))
                 }
                 "delete" -> {

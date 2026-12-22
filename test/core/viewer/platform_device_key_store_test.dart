@@ -49,6 +49,16 @@ void main() {
     await expectLater(PlatformDeviceKeyStore().sign('a', Uint8List(1)), throwsA(isA<DeviceKeyException>()));
   });
 
+  test('only no_key says there is no such key', () async {
+    answer((_) async => throw PlatformException(code: 'no_key', message: 'no key'));
+    await expectLater(PlatformDeviceKeyStore().sign('a', Uint8List(1)), throwsA(isA<DeviceKeyNotFound>()));
+    answer((_) async => throw PlatformException(code: 'key_store', message: 'no key'));
+    await expectLater(
+      PlatformDeviceKeyStore().sign('a', Uint8List(1)),
+      throwsA(isA<DeviceKeyException>().having((e) => e is DeviceKeyNotFound, 'not found', isFalse)),
+    );
+  });
+
   test('a platform error, or no platform side, is a DeviceKeyException', () async {
     answer((_) async => throw PlatformException(code: 'key_store', message: 'KeyStoreException'));
     await expectLater(
