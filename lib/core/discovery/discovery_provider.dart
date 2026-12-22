@@ -14,11 +14,13 @@ import '../fleet/cloud_instances.dart';
 import '../fleet/fleet_store.dart';
 import '../fleet/fleet_transport.dart';
 import '../logging/app_logger.dart';
+import '../viewer/paired_fleet_transport.dart';
 import '../viewer/paired_host.dart';
 import '../viewer/paired_host_source.dart';
 import '../viewer/paired_hosts_repository.dart';
 import '../viewer/paired_match.dart';
 import '../viewer/pairing_service.dart';
+import '../viewer/viewer_client.dart';
 import 'bonjour_scanner.dart';
 import 'discovery_telemetry.dart';
 import 'host_tree.dart';
@@ -90,13 +92,12 @@ typedef FleetTransportFactory = FleetTransport Function(
   String address,
   int port,
   String authKey,
-  String? Function() viewerToken,
 );
 
-/// How sessions reach a channel; overridden in tests.
+/// How sessions reach a channel that is not read through a pairing;
+/// overridden in tests.
 final fleetTransportFactoryProvider = Provider<FleetTransportFactory>(
-  (_) => (address, port, authKey, viewerToken) =>
-      HttpFleetTransport(address, port, authKey, viewerToken: viewerToken),
+  (_) => (address, port, authKey) => HttpFleetTransport(address, port, authKey),
 );
 
 final networkSnapshotProvider =
@@ -136,6 +137,10 @@ final discoveryProvider =
 /// (`SPEC_FLEET_HOST_TAGS_AND_CLOUD_HOSTS_2026_10_06.md` section 5); the
 /// tree joins a cloud channel to a LAN one only by install id.
 ///
+/// A paired computer found on the local network is read over its pinned
+/// viewer listener by its session ([PairedFleetTransport]): names and states
+/// come from there.
+///
 /// A paired computer always shows: one that discovery has not found is read
 /// over its pinned viewer listener by a [PairedHostPoller] (every 10 s, less often while it does not answer) and
 /// joins the tree as its own channel; once discovery finds the same channel
@@ -157,6 +162,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
 
   FleetStore _store = const FleetStore();
   final _sessions = <String, ChannelSession>{};
+
+  /// The pairing each session reads through; no entry for the others.
+  final _sessionPairing = <String, String>{};
   int _nextId = 0;
   CloudInstanceSource? _cloud;
   CloudListStatus _cloudStatus = CloudListStatus.pending;
@@ -182,13 +190,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     ref.onDispose(_dispose);
     // Pairing or unpairing changes what the host cards show.
     ref.listen(pairedHostsProvider, (_, __) {
-      // A pairing made again ends the wait of a channel that said "not
-      // paired", so the new token is tried now, not after the retry delay.
-      for (final entry in _sessions.entries) {
-        if (_store.records[entry.key]?.error == ChannelError.notPaired) {
-          entry.value.resync();
-        }
-      }
+      _matchSessionsToPairings();
       _scheduleEmit();
     });
     if (ref.read(followAppLifecycleProvider)) {
@@ -512,34 +514,32 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     final r = _store.records[id];
     // A cloud channel has no endpoint to hold a session with.
     if (r == null || r.source == EndpointSource.cloud) return;
+    final pairing = _pairingToReadThrough(r);
+    if (pairing == null) {
+      _sessionPairing.remove(id);
+    } else {
+      _sessionPairing[id] = pairing.id;
+    }
     late final ChannelSession session;
     session = ChannelSession(
-      transport: ref.read(fleetTransportFactoryProvider)(
-        r.address,
-        r.port,
-        r.authKey,
-        () => _pairingOf(id)?.token,
-      ),
+      transport: pairing == null
+          ? ref.read(fleetTransportFactoryProvider)(
+              r.address, r.port, r.authKey)
+          : PairedFleetTransport(() => _readPaired(id, pairing.id)),
       // A full-key connection reads /agentmux/discovery, which also reports
-      // the machine's other channels; a LAN (lan_key) one uses the fleet feed.
-      startMode: r.source == EndpointSource.lan
+      // the machine's other channels; a LAN (lan_key) one uses the fleet
+      // feed; a paired one polls its encrypted agent list.
+      startMode: pairing == null && r.source == EndpointSource.lan
           ? SessionMode.stream
           : SessionMode.legacy,
       onUpdate: (u) {
         if (_disposed || _sessions[id] != session) return;
         _store = _store.apply(id, u, clock.now());
-        if (u case SessionFailure(
-          error: ChannelError.notPaired,
-          confirmed: true,
-        )) {
-          // The computer said this device is not paired with it: the
-          // existing "Pair again" (a channel never paired shows the error).
-          // A 403 with no readable reason shows the row's error alone.
-          final paired = _pairingOf(id);
-          if (paired != null && !paired.invalid) {
-            unawaited(
-                ref.read(pairedHostsProvider.notifier).markInvalid(paired.id));
-          }
+        if (pairing != null && u is SessionFailure && u.pairingRefused) {
+          // The computer itself refused this device: the existing "Pair
+          // again".
+          unawaited(
+              ref.read(pairedHostsProvider.notifier).markInvalid(pairing.id));
         }
         _scheduleEmit();
       },
@@ -548,17 +548,60 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     session.start();
   }
 
-  /// This device's pairing with the computer a session reads, from what is
-  /// known of it now; its token goes on the fleet routes.
-  PairedHost? _pairingOf(String id) {
-    final r = _store.records[id];
-    if (r == null) return null;
-    return pairedHostFor(
+  /// The pairing channel [r] is read through: this device's, for a computer
+  /// found on the local network, unless the computer has refused it. A channel
+  /// the person connected by address and key keeps that connection.
+  PairedHost? _pairingToReadThrough(ChannelRecord r) {
+    if (r.source != EndpointSource.lan) return null;
+    final paired = pairedHostFor(
       installId: r.installId,
       hostname: r.hostname,
       channel: r.channel,
       paired: ref.read(pairedHostsProvider),
     );
+    return paired == null || paired.invalid ? null : paired;
+  }
+
+  /// Restarts each session whose channel has gained or lost a pairing since it
+  /// started: paired, unpaired, refused, or only now recognised.
+  void _matchSessionsToPairings() {
+    for (final id in [..._sessions.keys]) {
+      final r = _store.records[id];
+      if (r == null || _pairingToReadThrough(r)?.id == _sessionPairing[id]) {
+        continue;
+      }
+      _sessions.remove(id)?.stop();
+      _startSession(id);
+    }
+  }
+
+  /// One read of the paired computer behind channel [id]: at the address
+  /// discovery reports for it, else at the stored one. An address that
+  /// answered is stored, so the pairing follows a computer that moved.
+  Future<PairedSnapshot> _readPaired(String id, String pairedId) async {
+    final fetch = ref.read(pairedHostFetchProvider);
+    final paired =
+        ref.read(pairedHostsProvider).firstWhere((p) => p.id == pairedId);
+    final r = _store.records[id];
+    final seen = r == null
+        ? paired
+        : paired.copyWith(host: r.address, port: r.viewerPort ?? paired.port);
+    if (seen.host != paired.host || seen.port != paired.port) {
+      try {
+        final snapshot = await fetch(seen);
+        if (!_disposed) {
+          unawaited(ref
+              .read(pairedHostsProvider.notifier)
+              .updateEndpoint(pairedId, seen.host, seen.port));
+        }
+        return snapshot;
+      } on ViewerUnauthorized {
+        rethrow;
+      } catch (_) {
+        // Not this computer, or not answering there.
+      }
+    }
+    return fetch(paired);
   }
 
   void _tick() {
@@ -584,6 +627,8 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
 
   void _emit() {
     if (_disposed) return;
+    // Discovery or a channel may just have said which computer it is.
+    _matchSessionsToPairings();
     final now = clock.now();
     // Right after coming back to the foreground, what went quiet while the
     // app slept is shown dimmed, not hidden, until it has had a chance to
@@ -618,7 +663,6 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       hosts = applyPairings(
           buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired);
     }
-    _followMovedPairings(hosts);
     state = entries.isNotEmpty
         ? DiscoveryResults(hosts, cloud: _cloudStatus)
         : (_firstRoundDone
@@ -663,28 +707,6 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
               !cloudIds.contains(e.instance.installId))
             e,
     ];
-  }
-
-  /// Where each paired channel's viewer listener was last asked to move to,
-  /// so a move is stored once, not on every emit until the store catches up.
-  final _requestedMoves = <String, String>{};
-
-  /// Stores the address and `viewer_port` discovery reports for a paired
-  /// host that answers, so the pairing still works after the desktop changes
-  /// address or port, even before discovery finds it next time.
-  void _followMovedPairings(List<HostNode> hosts) {
-    for (final h in hosts) {
-      for (final c in h.channels) {
-        final m = c.pairing;
-        if (m == null || !m.moved || c.presence != Presence.live) continue;
-        final target = '${m.host}:${m.port}';
-        if (_requestedMoves[m.paired.id] == target) continue;
-        _requestedMoves[m.paired.id] = target;
-        unawaited(ref
-            .read(pairedHostsProvider.notifier)
-            .updateEndpoint(m.paired.id, m.host, m.port));
-      }
-    }
   }
 
   // ─── direct connections ────────────────────────────────────────────────────

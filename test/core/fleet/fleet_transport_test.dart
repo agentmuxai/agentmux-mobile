@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -21,16 +22,12 @@ class _Adapter implements HttpClientAdapter {
   final bool endAfterBody;
   StreamController<Uint8List>? controller;
 
-  /// The headers of every request, newest last.
-  final requests = <Map<String, dynamic>>[];
-
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    requests.add(Map.of(options.headers));
     final c = StreamController<Uint8List>();
     controller = c;
     for (final chunk in body) {
@@ -46,12 +43,10 @@ class _Adapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-HttpFleetTransport _transport(_Adapter adapter,
-    {String? Function()? viewerToken}) {
+HttpFleetTransport _transport(_Adapter adapter) {
   final dio = Dio(BaseOptions(baseUrl: 'http://192.0.2.20:29704'))
     ..httpClientAdapter = adapter;
-  return HttpFleetTransport('192.0.2.20', 29704, 'k',
-      dio: dio, viewerToken: viewerToken);
+  return HttpFleetTransport('192.0.2.20', 29704, 'k', dio: dio);
 }
 
 const _notPaired =
@@ -73,44 +68,43 @@ void main() {
     expect(snap.agents, ['Clamk']);
   });
 
-  group('viewer token', () {
-    test('both fleet routes send it as a bearer token', () async {
-      final events = _Adapter(['retry: 3000\n\n', _event], endAfterBody: true);
-      await _transport(events, viewerToken: () => 'amxv_abc').events().toList();
-      expect(events.requests.single['Authorization'], 'Bearer amxv_abc');
-
-      final poll = _Adapter(const ['{"epoch":"e1","rev":2,"agents":[]}'], endAfterBody: true);
-      await _transport(poll, viewerToken: () => 'amxv_abc').poll();
-      expect(poll.requests.single['Authorization'], 'Bearer amxv_abc');
+  test('the stream, the poll and the legacy client send the LAN key only',
+      () async {
+    // A real listener, so the clients the transport builds itself are covered.
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final seen = <(String, String?, String?)>[];
+    server.listen((req) async {
+      seen.add((
+        req.uri.path,
+        req.headers.value('x-authkey'),
+        req.headers.value('authorization'),
+      ));
+      if (req.uri.path == '/agentmux/fleet/events') {
+        req.response.write(_event);
+      } else {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write('{"epoch":"e1","rev":2,"agents":[]}');
+      }
+      await req.response.close();
     });
+    final t = HttpFleetTransport('127.0.0.1', server.port, 'lan-k');
+    await t.events().toList();
+    await t.poll();
+    await t.legacy();
+    expect(seen, [
+      ('/agentmux/fleet/events', 'lan-k', null),
+      ('/agentmux/fleet', 'lan-k', null),
+      ('/agentmux/discovery', 'lan-k', null),
+    ]);
+  });
 
-    test('a device that is not paired sends none', () async {
-      final events = _Adapter(['retry: 3000\n\n'], endAfterBody: true);
-      await _transport(events).events().toList();
-      expect(events.requests.single.containsKey('Authorization'), isFalse);
-
-      final poll = _Adapter(const ['{"epoch":"e1","rev":2,"agents":[]}'], endAfterBody: true);
-      await _transport(poll, viewerToken: () => null).poll();
-      expect(poll.requests.single.containsKey('Authorization'), isFalse);
-    });
-
-    test('is read on every request, so a new pairing is used at once',
-        () async {
-      var token = 'amxv_old';
-      final poll = _Adapter(const ['{"epoch":"e1","rev":2,"agents":[]}'], endAfterBody: true);
-      final t = _transport(poll, viewerToken: () => token);
-      await t.poll();
-      token = 'amxv_new';
-      await t.poll();
-      expect(poll.requests.map((r) => r['Authorization']),
-          ['Bearer amxv_old', 'Bearer amxv_new']);
-    });
-
+  group('a refusal', () {
     test('a 403 not_paired is FleetNotPaired on the poll and the stream',
         () async {
       await expectLater(
         _transport(_Adapter([_notPaired], status: 403, endAfterBody: true)).poll(),
-        throwsA(isA<FleetNotPaired>().having((e) => e.said, 'said', isTrue)),
+        throwsA(isA<FleetNotPaired>()),
       );
       await expectLater(
         _transport(_Adapter([_notPaired], status: 403, endAfterBody: true))
@@ -120,14 +114,9 @@ void main() {
       );
     });
 
-    test('only a body that says not_paired is proof of it', () async {
-      await expectLater(
-        _transport(_Adapter([_notPaired], status: 403, endAfterBody: true))
-            .poll(),
-        throwsA(isA<FleetNotPaired>().having((e) => e.said, 'said', isTrue)),
-      );
-      // No readable reason (a proxy, a portal, a cut-off answer): still told
-      // to the person, but not proof.
+    test('a 403 with nothing readable still tells the person to pair',
+        () async {
+      // A proxy, a portal, a cut-off answer.
       final unreadable = [
         _Adapter(const [], status: 403, endAfterBody: true),
         _Adapter(const ['<html>blocked</html>'],
@@ -137,8 +126,7 @@ void main() {
       for (final adapter in unreadable) {
         await expectLater(
           _transport(adapter).poll(),
-          throwsA(
-              isA<FleetNotPaired>().having((e) => e.said, 'said', isFalse)),
+          throwsA(isA<FleetNotPaired>()),
         );
       }
     });

@@ -29,7 +29,8 @@ enum SessionMode {
   poll,
 
   /// `/agentmux/discovery`, or agent names for a `lan_key` (older srv, or a
-  /// full-key connection, which also learns the machine's other channels).
+  /// full-key connection, which also learns the machine's other channels), or
+  /// a paired computer's encrypted agent list.
   legacy,
 }
 
@@ -67,12 +68,11 @@ class SessionContact extends SessionUpdate {
 }
 
 class SessionFailure extends SessionUpdate {
-  const SessionFailure(this.error, {this.confirmed = false});
+  const SessionFailure(this.error, {this.pairingRefused = false});
   final ChannelError error;
 
-  /// For [ChannelError.notPaired]: the computer's own answer said so, not a
-  /// guess from a 403 with no readable reason.
-  final bool confirmed;
+  /// The paired computer refused this device over the encrypted connection.
+  final bool pairingRefused;
 }
 
 /// Full-jitter exponential backoff (spec P5): random(0, min(cap, base*2^n)).
@@ -200,9 +200,14 @@ class ChannelSession {
         _mode = _mode == SessionMode.stream
             ? SessionMode.poll
             : SessionMode.legacy;
-      } on FleetNotPaired catch (e) {
+      } on FleetNotPaired {
         if (_stopped) return;
-        _report(SessionFailure(ChannelError.notPaired, confirmed: e.said));
+        _report(const SessionFailure(ChannelError.notPaired));
+        await _wait(unauthorizedRetry);
+      } on FleetPairingRefused {
+        if (_stopped) return;
+        _report(const SessionFailure(ChannelError.unauthorized,
+            pairingRefused: true));
         await _wait(unauthorizedRetry);
       } on DioException catch (e) {
         if (_stopped) return;
