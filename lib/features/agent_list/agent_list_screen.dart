@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/auth_provider.dart';
 import '../../core/models/agent.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
@@ -13,7 +14,8 @@ class AgentListScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final agentsAsync = ref.watch(agentListProvider);
+    final list = agentListProvider(ref.watch(sessionProvider));
+    final agentsAsync = ref.watch(list);
 
     return Scaffold(
       appBar: AppBarInset(child: AppBar(
@@ -21,7 +23,7 @@ class AgentListScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(agentListProvider.notifier).refresh(),
+            onPressed: () => ref.read(list.notifier).refresh(),
           ),
         ],
       )),
@@ -31,13 +33,13 @@ class AgentListScreen extends ConsumerWidget {
         ),
         error: (e, _) => _ErrorView(
           message: e.toString(),
-          onRetry: () => ref.read(agentListProvider.notifier).refresh(),
+          onRetry: () => ref.read(list.notifier).refresh(),
         ),
         data: (agents) => agents.isEmpty
             ? const _EmptyView()
             : RefreshIndicator(
                 onRefresh: () =>
-                    ref.read(agentListProvider.notifier).refresh(),
+                    ref.read(list.notifier).refresh(),
                 color: context.palette.primary,
                 child: ListView.separated(
                   padding: const EdgeInsets.all(12),

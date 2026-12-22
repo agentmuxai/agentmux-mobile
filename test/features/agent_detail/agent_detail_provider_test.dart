@@ -41,10 +41,12 @@ void main() {
 
   tearDown(() => container.dispose());
 
+  const camper = (session: 0, agentId: 'Camper');
+
   group('agentDetailProvider', () {
     test('viewing an agent does not mark its messages read', () async {
       final messages = await container.read(
-        agentDetailProvider('Camper').future,
+        agentDetailProvider(camper).future,
       );
 
       expect(messages.single.id, 'm1');
@@ -55,10 +57,8 @@ void main() {
     });
 
     test('a refresh does not mark them read either', () async {
-      await container.read(agentDetailProvider('Camper').future);
-      await container
-          .read(agentDetailProvider('Camper').notifier)
-          .refresh('Camper');
+      await container.read(agentDetailProvider(camper).future);
+      await container.read(agentDetailProvider(camper).notifier).refresh();
 
       expect(adapter.requests, hasLength(2));
       expect(

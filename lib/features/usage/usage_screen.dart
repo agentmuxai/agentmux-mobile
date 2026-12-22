@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auth/auth_provider.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
 import '../../shared/widgets/quota_bar.dart';
@@ -11,7 +12,8 @@ class UsageScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usageAsync = ref.watch(usageProvider);
+    final usage = usageProvider(ref.watch(sessionProvider));
+    final usageAsync = ref.watch(usage);
 
     return Scaffold(
       appBar: AppBarInset(child: AppBar(
@@ -19,7 +21,7 @@ class UsageScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(usageProvider.notifier).refresh(),
+            onPressed: () => ref.read(usage.notifier).refresh(),
           ),
         ],
       )),
@@ -32,7 +34,7 @@ class UsageScreen extends ConsumerWidget {
               style: TextStyle(color: context.palette.textSecondary)),
         ),
         data: (summary) => RefreshIndicator(
-          onRefresh: () => ref.read(usageProvider.notifier).refresh(),
+          onRefresh: () => ref.read(usage.notifier).refresh(),
           color: context.palette.primary,
           child: ListView(
             padding: const EdgeInsets.all(16),

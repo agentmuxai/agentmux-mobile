@@ -4,9 +4,9 @@ import '../../core/api/api_provider.dart';
 import '../../core/api/muxbus_socket.dart';
 import '../../core/models/agent.dart';
 
-class AgentListNotifier extends AsyncNotifier<List<Agent>> {
+class AgentListNotifier extends FamilyAsyncNotifier<List<Agent>, int> {
   @override
-  Future<List<Agent>> build() async {
+  Future<List<Agent>> build(int session) async {
     // Refresh the list on every inject_available signal.
     final socket = ref.watch(muxbusSocketProvider);
     final sub = socket.events.listen((event) {
@@ -26,7 +26,9 @@ class AgentListNotifier extends AsyncNotifier<List<Agent>> {
   }
 }
 
+/// Keyed by `sessionProvider`: each sign-in has its own list, so nothing of one
+/// person's is shown to the next, not even while theirs loads.
 final agentListProvider =
-    AsyncNotifierProvider<AgentListNotifier, List<Agent>>(
+    AsyncNotifierProviderFamily<AgentListNotifier, List<Agent>, int>(
   AgentListNotifier.new,
 );

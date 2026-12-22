@@ -10,6 +10,11 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(ref.watch(tokenStorageProvider));
 });
 
+/// Which sign-in of this run the app is on: it changes at every sign-in and
+/// sign-out. What is kept for the signed-in person is keyed by it or watches
+/// it, so none of one person's reaches the next.
+final sessionProvider = StateProvider<int>((ref) => 0);
+
 // AuthState — simple enum; screens redirect on unauthenticated.
 enum AuthStatus { loading, authenticated, unauthenticated }
 
@@ -37,6 +42,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
   void _onSessionEnded() {
     ref.read(pushControllerProvider.notifier).pauseForEndedSignIn();
     ref.read(signInEndedProvider.notifier).state = true;
+    ref.read(sessionProvider.notifier).state++;
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 
@@ -56,6 +62,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
           .forgetAfterAccountDeletion();
     }
     ref.read(signInEndedProvider.notifier).state = false;
+    ref.read(sessionProvider.notifier).state++;
     state = const AsyncValue.data(AuthStatus.authenticated);
   }
 
@@ -64,6 +71,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
     await ref.read(pushControllerProvider.notifier).forgetForSignOut();
     await ref.read(authRepositoryProvider).signOut();
     ref.read(signInEndedProvider.notifier).state = false;
+    ref.read(sessionProvider.notifier).state++;
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 
@@ -73,6 +81,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
     await ref.read(pushControllerProvider.notifier).forgetAfterAccountDeletion();
     await ref.read(authRepositoryProvider).clearSession();
     ref.read(signInEndedProvider.notifier).state = false;
+    ref.read(sessionProvider.notifier).state++;
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 }

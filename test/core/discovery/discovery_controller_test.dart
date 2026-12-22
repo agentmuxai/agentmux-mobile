@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:agentmux_mobile/core/auth/auth_provider.dart';
 import 'package:agentmux_mobile/core/discovery/discovery_provider.dart';
 import 'package:agentmux_mobile/core/discovery/mdns_scanner.dart';
 import 'package:agentmux_mobile/core/discovery/models/lan_instance.dart';
@@ -606,6 +607,23 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         final s = container.read(discoveryProvider) as DiscoveryResults;
         expect(s.cloud, CloudListStatus.unsupported);
+      });
+    });
+
+    test('another sign-in drops the computers listed before, read or not', () {
+      fakeAsync((async) {
+        cloud.signedIn = true;
+        cloud.list = () => [_install('aaaa', receivedAt: DateTime.now())];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(channels(container.read(discoveryProvider)), hasLength(1));
+        cloud.failure = DioException(
+          requestOptions: RequestOptions(path: '/wan-instances'),
+          type: DioExceptionType.connectionError,
+        );
+        container.read(sessionProvider.notifier).state++;
+        async.elapse(const Duration(seconds: 1));
+        expect(channels(container.read(discoveryProvider)), isEmpty);
       });
     });
 
