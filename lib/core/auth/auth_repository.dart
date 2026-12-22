@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
+import 'package:mutex/mutex.dart';
 
 import '../api/muxbus_api_base.dart';
 import 'auth_errors.dart';
@@ -131,6 +132,10 @@ class AuthRepository {
   /// is not a session ending by itself.
   bool _signingOut = false;
 
+  /// Every write of the stored session goes through this, so that nothing can
+  /// happen between a late answer's check and its save.
+  final _writes = Mutex();
+
   /// Fires when a refresh is refused for good and the stored session was
   /// dropped for it.
   Stream<void> get sessionEnded => _sessionEnded.stream;
@@ -217,7 +222,7 @@ class AuthRepository {
       }
     }
 
-    await _storage.clear();
+    await _writes.protect(_storage.clear);
 
     if (config != null) unawaited(_endHostedSession(config));
   }
@@ -263,7 +268,8 @@ class AuthRepository {
 
   /// Refreshes the session and returns the new access token. Throws
   /// [AuthSessionEnded] when the refresh token is no longer accepted; any other
-  /// failure leaves the session as it is.
+  /// failure leaves the session as it is. An answer that arrives after a
+  /// sign-out or another sign-in is dropped with an [AuthException].
   Future<String> refreshTokens() async {
     final refreshToken = await _storage.readRefreshToken();
     if (refreshToken == null) throw AuthException('No refresh token');
@@ -289,13 +295,17 @@ class AuthRepository {
       throw AuthSessionEnded();
     }
 
-    await _saveTokenResponse(
-      response.data!,
-      // Cognito does not issue a new refresh token on refresh — reuse existing.
-      existingRefreshToken: refreshToken,
-    );
-
-    return (await _storage.readAccessToken())!;
+    return _writes.protect(() async {
+      if (_signingOut || await _storage.readRefreshToken() != refreshToken) {
+        throw AuthException('The session changed during the refresh');
+      }
+      await _saveTokenResponse(
+        response.data!,
+        // Cognito does not issue a new refresh token on refresh — reuse existing.
+        existingRefreshToken: refreshToken,
+      );
+      return (await _storage.readAccessToken())!;
+    });
   }
 
   /// The token endpoint's one answer that means the grant itself is no good
@@ -316,9 +326,11 @@ class AuthRepository {
   /// Drops the session [refused] belonged to. A newer sign-in is not ended by
   /// an old token's refusal.
   Future<void> _endSession(String refused) async {
-    if (_signingOut || await _storage.readRefreshToken() != refused) return;
-    await _storage.endSession();
-    _sessionEnded.add(null);
+    await _writes.protect(() async {
+      if (_signingOut || await _storage.readRefreshToken() != refused) return;
+      await _storage.endSession();
+      _sessionEnded.add(null);
+    });
   }
 
   /// Whose session is stored, or whose ended by itself; null after a sign-out.
@@ -326,7 +338,7 @@ class AuthRepository {
 
   /// Forgets the session on this phone, with no call to the service: after the
   /// account was deleted its tokens are already void.
-  Future<void> clearSession() => _storage.clear();
+  Future<void> clearSession() => _writes.protect(_storage.clear);
 
   /// The signed-in account's email, from the stored ID token.
   Future<String?> getAccountEmail() => _storage.readEmail();
@@ -362,7 +374,7 @@ class AuthRepository {
         'The sign-in service refused the code (${e.response!.statusCode})',
       );
     }
-    await _saveTokenResponse(response.data!);
+    await _writes.protect(() => _saveTokenResponse(response.data!));
   }
 
   Future<void> _saveTokenResponse(
