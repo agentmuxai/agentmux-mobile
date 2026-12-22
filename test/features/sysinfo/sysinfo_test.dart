@@ -5,15 +5,18 @@ import 'dart:typed_data';
 
 import 'package:agentmux_mobile/core/fleet/sse.dart';
 import 'package:agentmux_mobile/core/viewer/paired_host.dart';
+import 'package:agentmux_mobile/core/viewer/paired_hosts_repository.dart';
 import 'package:agentmux_mobile/core/viewer/pairing_service.dart';
 import 'package:agentmux_mobile/core/viewer/sysinfo_events.dart';
 import 'package:agentmux_mobile/core/viewer/viewer_client.dart';
 import 'package:agentmux_mobile/features/sysinfo/sysinfo_screen.dart';
 import 'package:agentmux_mobile/features/sysinfo/sysinfo_summary.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../core/viewer/tls_errors.dart';
 import '../../core/viewer/viewer_fakes.dart';
 
 String _sample(int ts, double cpu, {double used = 8, double total = 16}) => 'event: sample\nid: $ts\ndata: ${jsonEncode({
@@ -30,6 +33,23 @@ class _MaxRandom implements Random {
   double nextDouble() => 0.999;
   @override
   bool nextBool() => true;
+}
+
+/// Every request fails with [failure], as a connection that never opens does.
+class _Failing implements HttpClientAdapter {
+  _Failing(this.failure);
+  final Object failure;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async =>
+      throw failure;
+
+  @override
+  void close({bool force = false}) {}
 }
 
 void main() {
@@ -62,6 +82,7 @@ void main() {
       expect(sysinfoSummaryText(const SysinfoNow(null)), 'No sample yet');
       expect(sysinfoSummaryText(const SysinfoTooOld()), 'Needs a newer AgentMux');
       expect(sysinfoSummaryText(const SysinfoUnreachable()), "Can't reach it");
+      expect(sysinfoSummaryText(const SysinfoCertificateChanged()), 'Pair again');
       expect(sysinfoSummaryText(null), '');
     });
 
@@ -108,6 +129,40 @@ void main() {
       final samples = await client(adapter).sysinfoFeed(since: 7).where((s) => s != null).take(1).toList();
       expect(samples.single!.ts, 10);
       expect(adapter.requests.single.uri.toString(), endsWith('/agentmux/viewer/sysinfo/feed?since=7'));
+    });
+  });
+
+  group('the row on the card', () {
+    Future<SysinfoSummary> read(Object failure) async {
+      final store = InMemorySecureStore();
+      await PairedHostsRepository(store).save([testPairedHost()]);
+      final container = ProviderContainer(
+        overrides: [
+          secureStoreProvider.overrideWithValue(store),
+          viewerClientFactoryProvider.overrideWithValue(
+            ({required host, required port, required fingerprint, token}) => ViewerClient(
+              host: host,
+              port: port,
+              fingerprint: fingerprint,
+              token: token,
+              adapter: _Failing(failure),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(pairedHostsProvider.notifier).ready;
+      const key = (pairId: 'p1', host: '198.51.100.30', port: 29800);
+      container.listen(channelSysinfoProvider(key), (_, __) {});
+      return container.read(channelSysinfoProvider(key).future);
+    }
+
+    test('a refused certificate asks to pair again', () async {
+      expect(await read(refusedCertificate), isA<SysinfoCertificateChanged>());
+    });
+
+    test('a handshake that only dropped does not', () async {
+      expect(await read(droppedHandshake), isA<SysinfoUnreachable>());
     });
   });
 

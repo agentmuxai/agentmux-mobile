@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/viewer/paired_hosts_repository.dart';
 import '../../core/viewer/pairing_service.dart';
+import '../../core/viewer/pinned_tls.dart';
 import '../../core/viewer/sysinfo_events.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../discovery/channel_terminals.dart' show PanesKey;
@@ -27,6 +28,11 @@ class SysinfoUnreachable extends SysinfoSummary {
   const SysinfoUnreachable();
 }
 
+/// The computer answers with another certificate than the one paired with.
+class SysinfoCertificateChanged extends SysinfoSummary {
+  const SysinfoCertificateChanged();
+}
+
 /// A paired computer's latest CPU and memory, for its Sysinfo row
 /// (`PLAN_CHANNEL_AS_ONE_LIST_2026_10_13.md` step 3b). Read when the row
 /// shows, and again on refresh.
@@ -45,9 +51,11 @@ final channelSysinfoProvider =
     return SysinfoNow(await client.sysinfo());
   } on ViewerNotFound {
     return const SysinfoTooOld();
-  } catch (_) {
+  } catch (e) {
     // A refused pairing is the terminals' fetch's to report: one place.
-    return const SysinfoUnreachable();
+    return isCertificateRefusal(e)
+        ? const SysinfoCertificateChanged()
+        : const SysinfoUnreachable();
   } finally {
     client.close();
   }
@@ -63,4 +71,5 @@ String sysinfoSummaryText(SysinfoSummary? s) => switch (s) {
         ].join(' · '),
       SysinfoTooOld() => 'Needs a newer AgentMux',
       SysinfoUnreachable() => "Can't reach it",
+      SysinfoCertificateChanged() => 'Pair again',
     };
