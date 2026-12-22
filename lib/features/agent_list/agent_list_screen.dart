@@ -59,7 +59,8 @@ class _AgentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ListTile(
-        onTap: () => context.push('/agent/${agent.id}'),
+        onTap: () =>
+            context.push('/agents/${Uri.encodeComponent(agent.id)}'),
         leading: StatusBadge(status: agent.status),
         title: Text(
           agent.id,

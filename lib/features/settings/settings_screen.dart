@@ -87,9 +87,11 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                   subtitle: Text(
                     tierAsync.maybeWhen(
+                      // The figures are the service's: the Usage screen
+                      // shows them.
                       data: (t) => t == 'free'
-                          ? '100 cloud injects / month free'
-                          : 'Pay-as-you-go · \$0.01 per inject',
+                          ? 'Free monthly allowance'
+                          : 'Pay-as-you-go',
                       orElse: () => '',
                     ),
                     style: TextStyle(

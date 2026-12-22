@@ -9,6 +9,7 @@ class QuotaItem with _$QuotaItem {
     required String resource,
     required int used,
     required int limit,
+    @Default(0) double unitPriceUsd,
   }) = _QuotaItem;
 
   factory QuotaItem.fromJson(Map<String, dynamic> json) =>
@@ -29,15 +30,34 @@ class UsageSummary {
 
   bool get isFree => tier == 'free';
 
-  // Parses the flat key→{count, free_limit} map from GET /usage/current.
+  /// What one message over the free allowance costs, as the service said;
+  /// null when it didn't.
+  double? get messagePriceUsd {
+    for (final q in quotas) {
+      if (q.resource == 'jekt_messages' && q.unitPriceUsd > 0) {
+        return q.unitPriceUsd;
+      }
+    }
+    return null;
+  }
+
+  /// Reads `resources` of GET /usage/current: a map from a resource's name to
+  /// its `count`, `free_limit` and `unit_price_usd`.
   static List<QuotaItem> parseQuotas(Map<String, dynamic> data) {
+    final resources = data['resources'];
+    if (resources is! Map<String, dynamic>) return const [];
     final items = <QuotaItem>[];
-    for (final entry in data.entries) {
+    for (final entry in resources.entries) {
       final v = entry.value;
       if (v is Map<String, dynamic>) {
-        final used = (v['count'] as num?)?.toInt() ?? 0;
-        final limit = (v['free_limit'] as num?)?.toInt() ?? 0;
-        items.add(QuotaItem(resource: entry.key, used: used, limit: limit));
+        items.add(
+          QuotaItem(
+            resource: entry.key,
+            used: (v['count'] as num?)?.toInt() ?? 0,
+            limit: (v['free_limit'] as num?)?.toInt() ?? 0,
+            unitPriceUsd: (v['unit_price_usd'] as num?)?.toDouble() ?? 0,
+          ),
+        );
       }
     }
     return items;
