@@ -103,6 +103,9 @@ String _why(Object e) {
 class PushController extends Notifier<PushState> {
   StreamSubscription<PushToken>? _refreshes;
 
+  /// The take-over in flight, so nothing runs into the middle of it.
+  Future<void>? _takingOver;
+
   /// Whether [PushState.prefs] came from the service. A write replaces the
   /// whole set, so nothing is written until they have been read: otherwise a
   /// failed read would be followed by a write of the defaults over the person's
@@ -136,7 +139,10 @@ class PushController extends Notifier<PushState> {
     try {
       final facts = await _platform.deviceFacts();
       state = state.copyWith(timeZone: facts.timeZone);
-      if (!await _keys.isEnabled()) return;
+      if (!await _keys.isEnabled()) {
+        await _takeOver();
+        return;
+      }
       state = state.copyWith(status: PushStatus.working, clearError: true);
       final token = await _platform.token();
       if (token == null) {
@@ -173,8 +179,11 @@ class PushController extends Notifier<PushState> {
         state = state.copyWith(status: PushStatus.notConfigured);
         return;
       }
+      // One left unfinished runs first, so that it cannot remove this registration.
+      await _takeOver();
       final facts = await _platform.deviceFacts();
       await _register(token, facts);
+      await _keys.setTakeOverPending(false);
       await _keys.setEnabled(true);
       _listenForTokens();
       state = state.copyWith(timeZone: facts.timeZone);
@@ -231,27 +240,43 @@ class PushController extends Notifier<PushState> {
   }
 
   /// Another account signed in on a phone still turned on for the last one,
-  /// whose sign-in ended by itself. The service gives a push token to one
-  /// account, so registering it for this one ends the old registration, and
-  /// removing that again leaves this account's notifications off. Takes no more
-  /// than a few seconds; the key goes whatever the answer.
+  /// whose sign-in ended by itself. The last account's key goes at once, and the
+  /// phone is taken over from it; this account's notifications stay off. Waits
+  /// no more than a few seconds: what is left is done at a later [load].
   Future<void> forgetForAnotherAccount() async {
     _clearHistory();
     if (!_platform.supported) return;
     try {
-      if (await _keys.isEnabled()) await _takeFromLastAccount().timeout(const Duration(seconds: 5));
+      if (await _keys.isEnabled()) await _keys.setTakeOverPending(true);
     } catch (e) {
-      debugPrint('push: could not take this phone from the last account: $e');
+      debugPrint('push: could not note the take-over: $e');
     }
     await _forgetLocally();
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+    await _takeOver().timeout(const Duration(seconds: 5), onTimeout: () {});
   }
 
-  Future<void> _takeFromLastAccount() async {
-    final token = await _platform.token();
-    if (token == null) return;
-    await _register(token, await _platform.deviceFacts());
-    await _api.deleteDevice(await _keys.deviceId());
+  Future<void> _takeOver() => _takingOver ??= _runTakeOver().whenComplete(() => _takingOver = null);
+
+  /// The service gives a push token to one account, so registering it ends
+  /// another account's registration, and removing that again leaves the phone
+  /// to nobody. Stays pending until both are done. Never throws.
+  Future<void> _runTakeOver() async {
+    try {
+      if (!await _keys.isTakeOverPending()) return;
+      try {
+        final token = await _platform.token();
+        if (token == null) return;
+        await _register(token, await _platform.deviceFacts());
+        await _api.deleteDevice(await _keys.deviceId());
+        await _keys.setTakeOverPending(false);
+      } finally {
+        // The key made to register with has no use after it.
+        if (!await _keys.isEnabled()) await _forgetLocally();
+      }
+    } catch (e) {
+      debugPrint('push: could not take this phone over: $e');
+    }
   }
 
   /// After the account was deleted: there is nothing to ask the service.
