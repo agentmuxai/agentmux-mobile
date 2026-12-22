@@ -86,7 +86,7 @@ void main() {
     expect(name.width, greaterThan(60));
     expect(name.height, lessThan(2 * 31 * 1.2 * 2.2));
     // The version moved to the line under the name rather than beside it.
-    expect(find.textContaining('v0.59.11'), findsWidgets);
+    expect(find.textContaining('v0.60.91'), findsWidgets);
     // The platform tag is a whole word, not a column of letters.
     expect(tester.getSize(find.text('Windows')).width, greaterThan(40));
   });

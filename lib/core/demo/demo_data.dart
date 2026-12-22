@@ -35,7 +35,7 @@ List<HostNode> buildDemoHosts() {
       FleetEntry(
         instance: LanInstance(
           hostname: hostname,
-          version: '0.59.11',
+          version: '0.60.91',
           address: address,
           port: 29700,
           authKey: '',
