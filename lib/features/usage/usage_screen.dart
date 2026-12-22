@@ -37,7 +37,10 @@ class UsageScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              _TierBanner(tier: summary.tier),
+              _TierBanner(
+                tier: summary.tier,
+                messagePriceUsd: summary.messagePriceUsd,
+              ),
               const SizedBox(height: 20),
               Text(
                 'Monthly quota',
@@ -68,8 +71,9 @@ class UsageScreen extends ConsumerWidget {
 }
 
 class _TierBanner extends StatelessWidget {
-  const _TierBanner({required this.tier});
+  const _TierBanner({required this.tier, required this.messagePriceUsd});
   final String tier;
+  final double? messagePriceUsd;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +107,9 @@ class _TierBanner extends StatelessWidget {
               Text(
                 isFree
                     ? 'Upgrade at cloud.agentmux.ai/billing'
-                    : 'Pay-as-you-go · \$0.01 per inject',
+                    : messagePriceUsd == null
+                        ? 'Pay-as-you-go'
+                        : 'Pay-as-you-go · \$$messagePriceUsd per message',
                 style: TextStyle(
                   color: context.palette.textSecondary,
                   fontSize: 12,

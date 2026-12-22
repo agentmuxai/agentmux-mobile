@@ -233,3 +233,7 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<String?> getUserSub() async => null;
 }
+
+/// A recorded request's JSON body.
+Map<String, dynamic> jsonBody(FakeRequest request) =>
+    jsonDecode(request.body) as Map<String, dynamic>;

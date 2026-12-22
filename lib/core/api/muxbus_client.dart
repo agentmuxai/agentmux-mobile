@@ -130,6 +130,7 @@ class MuxbusClient implements PushApi {
     required String message,
     required String priority,
     required String sourceAgentId,
+    required String idempotencyKey,
   }) async {
     final res = await _dio.post<Map<String, dynamic>>(
       '/reactive/inject',
@@ -137,6 +138,9 @@ class MuxbusClient implements PushApi {
         'target_agent': targetAgent,
         'message': message,
         'priority': priority,
+        // The same key on a retry: a message whose first answer was lost is
+        // not stored twice.
+        'idempotency_key': idempotencyKey,
       },
       options: Options(headers: {'x-agent-id': sourceAgentId}),
     );

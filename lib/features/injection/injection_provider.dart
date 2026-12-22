@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_provider.dart';
+import '../../core/api/cloud_refusal.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/models/injection.dart';
 
@@ -11,7 +14,6 @@ class InjectionState {
     this.priority = 'normal',
     this.submitting = false,
     this.error,
-    this.quotaExceeded = false,
     this.sent,
   });
 
@@ -19,7 +21,6 @@ class InjectionState {
   final String priority;
   final bool submitting;
   final String? error;
-  final bool quotaExceeded;
   final Injection? sent;
 
   InjectionState copyWith({
@@ -27,7 +28,6 @@ class InjectionState {
     String? priority,
     bool? submitting,
     String? error,
-    bool? quotaExceeded,
     Injection? sent,
   }) =>
       InjectionState(
@@ -35,12 +35,30 @@ class InjectionState {
         priority: priority ?? this.priority,
         submitting: submitting ?? this.submitting,
         error: error, // null when omitted — clears on setMessage/setPriority (intentional UX)
-        quotaExceeded: quotaExceeded ?? this.quotaExceeded,
         sent: sent ?? this.sent,
       );
 }
 
-class InjectionNotifier extends FamilyNotifier<InjectionState, String> {
+/// One send sheet's state. It goes when the sheet closes, so the next one
+/// starts empty.
+class InjectionNotifier
+    extends AutoDisposeFamilyNotifier<InjectionState, String> {
+  /// The key of the message being tried, and the text and priority it is for.
+  String? _key;
+  (String, String)? _keyFor;
+
+  String _keyOf(String message, String priority) {
+    if (_keyFor != (message, priority)) {
+      _keyFor = (message, priority);
+      final random = Random.secure();
+      _key = [
+        for (var i = 0; i < 16; i++)
+          random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ].join();
+    }
+    return _key!;
+  }
+
   @override
   InjectionState build(String targetAgent) => const InjectionState();
 
@@ -51,33 +69,42 @@ class InjectionNotifier extends FamilyNotifier<InjectionState, String> {
     final msg = state.message.trim();
     if (msg.isEmpty) return;
 
-    state = state.copyWith(submitting: true, error: null, quotaExceeded: false);
+    state = state.copyWith(submitting: true, error: null);
+    // A send outlives a sheet closed while it is on its way.
+    final alive = ref.keepAlive();
 
     try {
       final auth = ref.read(authRepositoryProvider);
       final sub = await auth.getUserSub() ?? 'mobile';
       final sourceId = 'mobile:$sub';
 
+      final priority = state.priority;
       final injection = await ref.read(muxbusClientProvider).postInjection(
             targetAgent: arg,
             message: msg,
-            priority: state.priority,
+            priority: priority,
             sourceAgentId: sourceId,
+            idempotencyKey: _keyOf(msg, priority),
           );
+      _keyFor = null;
       state = state.copyWith(submitting: false, sent: injection, message: '');
     } on DioException catch (e) {
-      if (e.response?.statusCode == 402) {
-        state = state.copyWith(submitting: false, quotaExceeded: true);
-      } else {
-        state = state.copyWith(submitting: false, error: e.message ?? e.toString());
-      }
+      // A refusal for lack of allowance comes with its own words.
+      final refusal = CloudRefusal.fromResponse(
+        e.response?.statusCode,
+        e.response?.data,
+      );
+      state = state.copyWith(
+        submitting: false,
+        error: refusal?.message ?? e.message ?? e.toString(),
+      );
     } catch (e) {
       state = state.copyWith(submitting: false, error: e.toString());
+    } finally {
+      alive.close();
     }
   }
 }
 
-final injectionProvider =
-    NotifierProviderFamily<InjectionNotifier, InjectionState, String>(
-  InjectionNotifier.new,
-);
+final injectionProvider = NotifierProvider.autoDispose
+    .family<InjectionNotifier, InjectionState, String>(InjectionNotifier.new);

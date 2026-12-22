@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../core/models/injection.dart';
 import '../../shared/theme/app_theme.dart';
 import 'injection_provider.dart';
 
@@ -14,7 +14,10 @@ class InjectionSheet extends ConsumerStatefulWidget {
 }
 
 class _InjectionSheetState extends ConsumerState<InjectionSheet> {
-  final _controller = TextEditingController();
+  // A sheet opened while a send is on its way shows what is being sent.
+  late final _controller = TextEditingController(
+    text: ref.read(injectionProvider(widget.targetAgent)).message,
+  );
   static const _priorities = ['normal', 'urgent'];
   static const _priorityLabels = {'normal': 'Normal', 'urgent': 'Urgent'};
 
@@ -31,15 +34,11 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
 
     // Close sheet on successful send.
     ref.listen(injectionProvider(widget.targetAgent), (prev, next) {
-      if (next.sent != null && prev?.sent == null) {
+      final sent = next.sent;
+      if (sent != null && sent != prev?.sent) {
+        final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Injection sent')),
-        );
-      }
-      // Show quota dialog when MuxBus free tier is exhausted.
-      if (next.quotaExceeded && !(prev?.quotaExceeded ?? false)) {
-        _showQuotaDialog(context);
+        messenger.showSnackBar(SnackBar(content: Text(sent.queuedNotice)));
       }
     });
 
@@ -128,39 +127,6 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
                         strokeWidth: 2, color: Colors.white),
                   )
                 : const Text('Send injection'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showQuotaDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: context.palette.surface,
-        title: Text(
-          'MuxBus free tier reached',
-          style: TextStyle(color: context.palette.textPrimary),
-        ),
-        content: Text(
-          'You\'ve used your 100 free cloud injects this month.\n\n'
-          'Upgrade to pay-as-you-go (\$0.01/inject) at cloud.agentmux.ai/billing, '
-          'or send messages directly over LAN for free.',
-          style: TextStyle(color: context.palette.textSecondary, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Dismiss'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              Navigator.of(context).pop(); // close sheet too
-              context.push('/settings');
-            },
-            child: const Text('View billing'),
           ),
         ],
       ),

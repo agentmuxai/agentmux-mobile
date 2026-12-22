@@ -50,6 +50,8 @@ class QuotaBar extends StatelessWidget {
         'jekt_messages' => 'Messages',
         'drone_runs' => 'Drone runs',
         'emails' => 'Emails',
+        'agent_provisions' => 'New agents',
+        'jekt_files' => 'Files',
         _ => resource,
       };
 }
