@@ -13,12 +13,31 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 // AuthState — simple enum; screens redirect on unauthenticated.
 enum AuthStatus { loading, authenticated, unauthenticated }
 
+/// True after the sign-in ended by itself, for the app to say so. The next
+/// sign-in or sign-out clears it.
+final signInEndedProvider = StateProvider<bool>((ref) => false);
+
 class AuthNotifier extends AsyncNotifier<AuthStatus> {
   @override
   Future<AuthStatus> build() async {
     final auth = ref.watch(authRepositoryProvider);
+    var ended = false;
+    final subscription = auth.sessionEnded.listen((_) {
+      ended = true;
+      _onSessionEnded();
+    });
+    ref.onDispose(subscription.cancel);
     final ok = await auth.isAuthenticated();
-    return ok ? AuthStatus.authenticated : AuthStatus.unauthenticated;
+    return ok && !ended
+        ? AuthStatus.authenticated
+        : AuthStatus.unauthenticated;
+  }
+
+  /// The service no longer accepts the session, and it is already dropped.
+  void _onSessionEnded() {
+    ref.read(pushControllerProvider.notifier).pauseForEndedSignIn();
+    ref.read(signInEndedProvider.notifier).state = true;
+    state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 
   /// Signs in. The state changes only on success; a failure (including
@@ -26,7 +45,17 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
   /// it. Not passing through a loading state keeps the app's router (rebuilt
   /// on every auth change) from leaving the sign-in page mid-flow.
   Future<void> signIn({SignInMethod method = SignInMethod.email}) async {
-    await ref.read(authRepositoryProvider).signIn(method: method);
+    final auth = ref.read(authRepositoryProvider);
+    // Stored here only after a session that ended by itself.
+    final before = await auth.getUserSub();
+    await auth.signIn(method: method);
+    // Another account must not inherit the last one's notifications.
+    if (before != null && await auth.getUserSub() != before) {
+      await ref
+          .read(pushControllerProvider.notifier)
+          .forgetAfterAccountDeletion();
+    }
+    ref.read(signInEndedProvider.notifier).state = false;
     state = const AsyncValue.data(AuthStatus.authenticated);
   }
 
@@ -34,6 +63,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
     // The service forgets this phone while the session can still ask it to.
     await ref.read(pushControllerProvider.notifier).forgetForSignOut();
     await ref.read(authRepositoryProvider).signOut();
+    ref.read(signInEndedProvider.notifier).state = false;
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 
@@ -42,6 +72,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
   Future<void> endSessionAfterDeletion() async {
     await ref.read(pushControllerProvider.notifier).forgetAfterAccountDeletion();
     await ref.read(authRepositoryProvider).clearSession();
+    ref.read(signInEndedProvider.notifier).state = false;
     state = const AsyncValue.data(AuthStatus.unauthenticated);
   }
 }

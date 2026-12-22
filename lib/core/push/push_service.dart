@@ -218,7 +218,20 @@ class PushController extends Notifier<PushState> {
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
   }
 
-  /// After the account was deleted, the service has nothing left to ask.
+  /// The sign-in ended by itself, so the service can't be asked anything. The
+  /// notes shown go; this phone stays turned on, and [load] registers it again
+  /// at the next sign-in.
+  void pauseForEndedSignIn() {
+    _clearHistory();
+    if (!_platform.supported) return;
+    unawaited(_refreshes?.cancel());
+    _refreshes = null;
+    _prefsLoaded = false;
+    state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+  }
+
+  /// After the account was deleted, or another account signed in: there is
+  /// nothing to ask the service.
   Future<void> forgetAfterAccountDeletion() async {
     _clearHistory();
     if (!_platform.supported) return;
