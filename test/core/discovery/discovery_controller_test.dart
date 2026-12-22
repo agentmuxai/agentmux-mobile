@@ -59,15 +59,12 @@ class _FakeHost {
   final connects = <int, int>{};
   final dead = <int>{};
 
-  /// The viewer token each stream was opened with (null: none), and, when
-  /// set, the refusal every stream is answered with.
-  final tokens = <String?>[];
+  /// When set, what every stream is answered with.
   Object? refusal;
   final open = <int, List<StreamController<FleetSnapshot?>>>{};
 
-  FleetTransport transport(
-          String address, int port, String key, String? Function() token) =>
-      _HostTransport(this, port, token);
+  FleetTransport transport(String address, int port, String key) =>
+      _HostTransport(this, port);
 
   void kill(int port) {
     dead.add(port);
@@ -79,10 +76,9 @@ class _FakeHost {
 }
 
 class _HostTransport implements FleetTransport {
-  _HostTransport(this.host, this.port, this.token);
+  _HostTransport(this.host, this.port);
   final _FakeHost host;
   final int port;
-  final String? Function() token;
 
   DioException get _down => DioException(
         requestOptions: RequestOptions(path: '/agentmux/fleet/events'),
@@ -92,7 +88,6 @@ class _HostTransport implements FleetTransport {
   @override
   Stream<FleetSnapshot?> events({String? lastEventId}) {
     host.connects.update(port, (n) => n + 1, ifAbsent: () => 1);
-    host.tokens.add(token());
     final refusal = host.refusal;
     if (refusal != null) return Stream.error(refusal);
     if (host.dead.contains(port)) return Stream.error(_down);
@@ -143,11 +138,21 @@ class _FakeBonjour implements LanScanner {
 /// [failure] when set.
 class _FakePaired {
   final fetches = <String>[];
+
+  /// Where each read went, as `host:port`.
+  final addresses = <String>[];
+
+  /// Addresses where the pinned certificate is not the one that answers.
+  final strangers = <String>{};
   Object? failure;
   PairedSnapshot Function(PairedHost host) answer = (_) => _snapshot();
 
   Future<PairedSnapshot> fetch(PairedHost host) async {
     fetches.add(host.id);
+    addresses.add('${host.host}:${host.port}');
+    if (strangers.contains(host.host)) {
+      throw const HandshakeException('not the pinned certificate');
+    }
     final f = failure;
     if (f != null) throw f;
     return answer(host);
@@ -705,55 +710,102 @@ void main() {
       });
     });
 
-    test('its token goes on the fleet route of the channel it is paired with',
-        () {
+    test('a paired computer is read over the encrypted connection', () {
       fakeAsync((async) {
         PairedHostsRepository(store).save([testPairedHost()]);
         async.flushMicrotasks();
-        udp.replies = [reply()];
+        udp.replies = [reply(viewerPort: 29811)];
+        host.agents[29704] = ['FromTheFleetRoute'];
         container.read(discoveryProvider);
-        async.elapse(const Duration(seconds: 1));
-        expect(host.tokens, isNotEmpty);
-        expect(host.tokens.toSet(), {'amxv_testtoken'});
-      });
-    });
+        async.elapse(const Duration(seconds: 30));
 
-    test('a channel with no pairing sends no token', () {
-      fakeAsync((async) {
-        udp.replies = [reply()];
-        container.read(discoveryProvider);
-        async.elapse(const Duration(seconds: 1));
-        expect(host.tokens, isNotEmpty);
-        expect(host.tokens.toSet(), {null});
-      });
-    });
-
-    test('a refusal that says not_paired marks the pairing to pair again', () {
-      fakeAsync((async) {
-        PairedHostsRepository(store).save([testPairedHost()]);
-        async.flushMicrotasks();
-        host.refusal = const FleetNotPaired('fleet/events', said: true);
-        udp.replies = [reply()];
-        container.read(discoveryProvider);
-        async.elapse(const Duration(seconds: 1));
-        expect(container.read(pairedHostsProvider).single.invalid, isTrue);
+        expect(host.connects, isEmpty);
+        expect(paired.addresses.toSet(), {'198.51.100.44:29811'});
         final s = container.read(discoveryProvider) as DiscoveryResults;
-        expect(s.hosts.single.channels.single.error, ChannelError.notPaired);
+        final c = s.hosts.single.channels.single;
+        expect(c.presence, Presence.live);
+        expect(
+          [for (final a in c.agents) (a.name, a.state)],
+          [('AgentA', AgentState.working), ('AgentB', AgentState.idle)],
+        );
       });
     });
 
-    test('a 403 with no readable reason shows the error, keeps the pairing',
+    test('a channel with no pairing is read over the fleet feed', () {
+      fakeAsync((async) {
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(host.connects, {29704: 1});
+        expect(paired.fetches, isEmpty);
+      });
+    });
+
+    test('pairing moves a running channel to the encrypted connection', () {
+      fakeAsync((async) {
+        udp.replies = [reply()];
+        host.agents[29704] = ['AgentZ'];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(paired.fetches, isEmpty);
+        container.read(pairedHostsProvider.notifier).add(testPairedHost());
+        async.elapse(const Duration(seconds: 1));
+        expect(paired.fetches, isNotEmpty);
+        expect(host.open[29704]!.every((c) => !c.hasListener), isTrue);
+      });
+    });
+
+    test('a channel the fleet route refused is read once this device is paired',
         () {
       fakeAsync((async) {
-        PairedHostsRepository(store).save([testPairedHost()]);
-        async.flushMicrotasks();
         host.refusal = const FleetNotPaired('fleet/events');
         udp.replies = [reply()];
         container.read(discoveryProvider);
         async.elapse(const Duration(seconds: 1));
-        expect(container.read(pairedHostsProvider).single.invalid, isFalse);
-        final s = container.read(discoveryProvider) as DiscoveryResults;
+        var s = container.read(discoveryProvider) as DiscoveryResults;
         expect(s.hosts.single.channels.single.error, ChannelError.notPaired);
+
+        container.read(pairedHostsProvider.notifier).add(testPairedHost());
+        async.elapse(const Duration(seconds: 1));
+        expect(container.read(pairedHostsProvider).single.invalid, isFalse);
+        s = container.read(discoveryProvider) as DiscoveryResults;
+        expect(s.hosts.single.channels.single.error, isNull);
+      });
+    });
+
+    test('a 401 over the encrypted connection marks the pairing refused', () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        paired.failure = const ViewerUnauthorized();
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        expect(container.read(pairedHostsProvider).single.invalid, isTrue);
+        final reads = paired.fetches.length;
+        async.elapse(const Duration(minutes: 3));
+        expect(paired.fetches, hasLength(reads));
+      });
+    });
+
+    test('the pairing moves only to an address that answers as the computer',
+        () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        paired.strangers.add('198.51.100.44');
+        udp.replies = [reply()];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+
+        // Tried there, then read at the stored address.
+        expect(paired.addresses.take(2),
+            ['198.51.100.44:29800', '198.51.100.20:29800']);
+        final stored = container.read(pairedHostsProvider).single;
+        expect((stored.host, stored.port), ('198.51.100.20', 29800));
+        expect(stored.invalid, isFalse);
+        final s = container.read(discoveryProvider) as DiscoveryResults;
+        expect(s.hosts.single.channels.single.error, isNull);
       });
     });
 
@@ -772,19 +824,6 @@ void main() {
       });
     });
 
-    test('discovery finding the paired channel stops reading it directly', () {
-      fakeAsync((async) {
-        PairedHostsRepository(store).save([testPairedHost()]);
-        async.flushMicrotasks();
-        udp.replies = [reply()];
-        host.agents[29704] = ['AgentA'];
-        container.read(discoveryProvider);
-        async.elapse(const Duration(seconds: 1));
-        final reads = paired.fetches.length;
-        async.elapse(const Duration(seconds: 60));
-        expect(paired.fetches.length, reads);
-      });
-    });
   });
 
   group('platform', () {
@@ -1002,10 +1041,10 @@ void main() {
         expect(c.pairedId, isNull);
         expect(c.pairing!.paired.id, 'p1');
         expect(c.via.port, 29704);
-        // No longer read directly.
-        final reads = paired.fetches.length;
-        async.elapse(const Duration(seconds: 30));
-        expect(paired.fetches, hasLength(reads));
+        // Read from then on where discovery found it, never over the fleet
+        // feed.
+        expect(paired.addresses.last, '198.51.100.44:29800');
+        expect(host.connects, isEmpty);
       });
     });
 

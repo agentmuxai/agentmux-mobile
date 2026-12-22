@@ -255,17 +255,31 @@ void main() {
 
     test('a refusal as not paired is reported as such and retried slowly', () {
       fakeAsync((async) {
-        t.eventsError = const FleetNotPaired('fleet/events', said: true);
+        t.eventsError = const FleetNotPaired('fleet/events');
         session = make()..start();
         async.flushMicrotasks();
         expect(updates.single, isA<SessionFailure>());
         expect((updates.single as SessionFailure).error,
             ChannelError.notPaired);
-        expect((updates.single as SessionFailure).confirmed, isTrue);
+        expect((updates.single as SessionFailure).pairingRefused, isFalse);
         async.elapse(const Duration(seconds: 30));
         expect(updates, hasLength(1));
         async.elapse(const Duration(seconds: 40));
         expect(updates, hasLength(2));
+        session.stop();
+      });
+    });
+
+    test('a paired computer refusing this device is reported as that', () {
+      fakeAsync((async) {
+        t.eventsError = const FleetPairingRefused();
+        session = make()..start();
+        async.flushMicrotasks();
+        final failure = updates.single as SessionFailure;
+        expect(failure.error, ChannelError.unauthorized);
+        expect(failure.pairingRefused, isTrue);
+        async.elapse(const Duration(seconds: 59));
+        expect(t.lastEventIds, hasLength(1));
         session.stop();
       });
     });
