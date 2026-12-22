@@ -59,7 +59,7 @@ class AuthNotifier extends AsyncNotifier<AuthStatus> {
     if (before != null && await auth.getUserSub() != before) {
       await ref
           .read(pushControllerProvider.notifier)
-          .forgetAfterAccountDeletion();
+          .forgetForAnotherAccount();
     }
     ref.read(signInEndedProvider.notifier).state = false;
     ref.read(sessionProvider.notifier).state++;

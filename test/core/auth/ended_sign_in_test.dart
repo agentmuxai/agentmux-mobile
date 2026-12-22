@@ -119,6 +119,7 @@ void main() {
     late FakeTokenStorage storage;
     late RouteAdapter adapter;
     late InMemorySecureStore secure;
+    late FakePushApi pushApi;
     late ProviderContainer container;
 
     FakeAnswer signedInAs(String sub) => FakeAnswer(200, {
@@ -134,12 +135,13 @@ void main() {
       adapter = RouteAdapter(routes(refused));
       secure = InMemorySecureStore();
       seedVectorIdentity(secure);
+      pushApi = FakePushApi();
       final repo = repository(storage, refused, adapter: adapter);
       container = ProviderContainer(
         overrides: [
           authRepositoryProvider.overrideWithValue(repo),
           pushPlatformProvider.overrideWithValue(FakePushPlatform()),
-          pushApiProvider.overrideWithValue(FakePushApi()),
+          pushApiProvider.overrideWithValue(pushApi),
           secureStoreProvider.overrideWithValue(secure),
           deviceKeyStoreProvider.overrideWithValue(FakeDeviceKeyStore()),
         ],
@@ -177,6 +179,7 @@ void main() {
       expect(container.read(signInEndedProvider), isFalse);
       expect(secure.values['push.enabled'], '1');
       expect(secure.values['push.key'], isNotNull);
+      expect(pushApi.log, isEmpty);
     });
 
     test('another account does not inherit them', () async {
@@ -184,6 +187,28 @@ void main() {
       await signInAs('user-2');
 
       expect(secure.values['push.enabled'], isNot('1'));
+      expect(secure.values['push.key'], isNull);
+    });
+
+    test('another account takes the phone from the last one, and stays off', () async {
+      await endTheSession();
+      await signInAs('user-2');
+
+      // Registering gives the push token to this account; removing that leaves it to nobody.
+      expect(pushApi.log, hasLength(2));
+      expect(pushApi.log.first, 'register');
+      expect(pushApi.log.last, 'delete-device ${pushApi.registrations.single.deviceId}');
+    });
+
+    test('another account still signs in when the service cannot take the phone', () async {
+      await endTheSession();
+      pushApi.failRegisterWith = offline();
+      await signInAs('user-2');
+
+      expect(
+        container.read(authProvider).valueOrNull,
+        AuthStatus.authenticated,
+      );
       expect(secure.values['push.key'], isNull);
     });
   });

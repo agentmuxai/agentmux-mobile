@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:agentmux_mobile/core/push/push_models.dart';
@@ -327,6 +328,99 @@ void main() {
       r.api.log.clear();
       await r.push.forgetAfterAccountDeletion();
       expect(r.api.log, isEmpty);
+      expect(r.store.values['push.key'], isNull);
+    });
+  });
+
+  group('another account on a phone left turned on', () {
+    Future<Rig> turnedOn() async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.log.clear();
+      return r;
+    }
+
+    final takeOver = ['register', startsWith('delete-device ')];
+
+    Future<void> expectDoneAtNextStart(Rig r) async {
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, takeOver);
+      expect(r.store.values['push.take_over'], isNull);
+      expect(r.store.values['push.key'], isNull);
+      expect(r.state.status, PushStatus.off);
+
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, isEmpty);
+    }
+
+    test('a removal that fails is tried again at the next start', () async {
+      final r = await turnedOn();
+      r.api.failWith = offline();
+      await r.push.forgetForAnotherAccount();
+      expect(r.api.log, takeOver);
+      expect(r.store.values['push.key'], isNull);
+
+      r.api.failWith = null;
+      await expectDoneAtNextStart(r);
+    });
+
+    test('a registration that fails is tried again at the next start', () async {
+      final r = await turnedOn();
+      r.api.failRegisterWith = offline();
+      await r.push.forgetForAnotherAccount();
+      expect(r.api.log, ['register']);
+      expect(r.store.values['push.key'], isNull);
+
+      r.api.failRegisterWith = null;
+      await expectDoneAtNextStart(r);
+    });
+
+    test('with no push token yet it is done when there is one', () async {
+      final r = await turnedOn();
+      final token = r.platform.current;
+      r.platform.current = null;
+      await r.push.forgetForAnotherAccount();
+      expect(r.api.log, isEmpty);
+
+      r.platform.current = token;
+      await expectDoneAtNextStart(r);
+    });
+
+    test('turning notifications on ends it, and no later start removes the phone', () async {
+      final r = await turnedOn();
+      r.api.failWith = offline();
+      await r.push.forgetForAnotherAccount();
+      await r.push.enable();
+      expect(r.state.status, PushStatus.on);
+      expect(r.store.values['push.take_over'], isNull);
+
+      r.api.failWith = null;
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, contains('register'));
+      expect(r.api.log.where((l) => l.startsWith('delete-device')), isEmpty);
+    });
+
+    testWidgets('signing in does not wait long for the service', (tester) async {
+      final r = await turnedOn();
+      r.api.holdDelete = Completer<void>();
+      var done = false;
+      unawaited(r.push.forgetForAnotherAccount().then((_) => done = true));
+      await tester.pump(const Duration(seconds: 4));
+      expect(done, isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      expect(done, isTrue);
+      expect(r.store.values['push.take_over'], '1');
+
+      // The call that was still out finishes the job when the answer comes.
+      r.api.holdDelete!.complete();
+      await tester.pump();
+      expect(r.store.values['push.take_over'], isNull);
       expect(r.store.values['push.key'], isNull);
     });
   });

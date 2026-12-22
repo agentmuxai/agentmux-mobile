@@ -32,6 +32,7 @@ class PushKeyStore {
   static const _idKey = 'push.device_id';
   static const _keyKey = 'push.key';
   static const _onKey = 'push.enabled';
+  static const _takeOverKey = 'push.take_over';
 
   final SecureStore _store;
   final Random _random;
@@ -74,6 +75,12 @@ class PushKeyStore {
 
   Future<void> setEnabled(bool on) =>
       on ? _store.write(_onKey, '1') : _store.delete(_onKey);
+
+  /// Whether this phone still has to be taken over from an earlier account.
+  Future<bool> isTakeOverPending() async => await _store.read(_takeOverKey) == '1';
+
+  Future<void> setTakeOverPending(bool pending) =>
+      pending ? _store.write(_takeOverKey, '1') : _store.delete(_takeOverKey);
 
   /// Deletes the key pair. The id stays: it names this install, not a key.
   Future<void> deleteKey() => _store.delete(_keyKey);
