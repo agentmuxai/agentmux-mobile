@@ -18,6 +18,7 @@ const signInRefusedText = "That account can't sign in to MuxBus.";
 const signInStateMismatchText =
     "This sign-in couldn't be checked, so it was stopped. Try again.";
 const signInFailedText = 'Sign-in failed. Try again.';
+const signInEndedText = 'Your sign-in ended. Sign in again.';
 
 /// What the sign-in page says about [error]; null when it says nothing
 /// (the person cancelled).
@@ -168,7 +169,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: context.palette.textSecondary,
                     )
                   else if (_error != null)
-                    _Message(text: _error!, color: context.palette.error),
+                    _Message(text: _error!, color: context.palette.error)
+                  else if (ref.watch(signInEndedProvider))
+                    _Message(
+                      text: signInEndedText,
+                      color: context.palette.textPrimary,
+                    ),
                   if (_busy) ...[
                     Center(
                       child: SizedBox(

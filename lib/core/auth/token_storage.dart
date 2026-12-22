@@ -77,6 +77,18 @@ class TokenStorage {
     return idTokenClaim(token, name);
   }
 
+  /// Drops the tokens of a session that ended by itself. Keeps whose it was
+  /// ([readUserSub]), so the next sign-in can tell another account from the
+  /// same one. [clear] drops that too.
+  Future<void> endSession() async {
+    await Future.wait([
+      _store.delete(key: _kIdToken),
+      _store.delete(key: _kAccessToken),
+      _store.delete(key: _kRefreshToken),
+      _store.delete(key: _kTokenExpiry),
+    ]);
+  }
+
   Future<void> clear() async {
     await Future.wait([
       _store.delete(key: _kIdToken),

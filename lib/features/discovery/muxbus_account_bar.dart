@@ -8,6 +8,7 @@ import '../../shared/widgets/adaptive.dart';
 import 'fleet_status.dart';
 
 const muxbusSignInLabel = 'MuxBus Sign in';
+const muxbusSignInEndedLabel = 'MuxBus sign-in ended. Sign in again';
 
 String muxbusSignedInLabel(String? email) =>
     email == null || email.isEmpty
@@ -16,7 +17,7 @@ String muxbusSignedInLabel(String? email) =>
 
 /// The discovery screen's footer, always on screen below the host list.
 /// Signed out it is one full-width "MuxBus Sign in" button that opens the MuxBus
-/// sign-in page; signed in, the same button names the account and opens
+/// sign-in page (saying so instead when the sign-in ended by itself); signed in, the same button names the account and opens
 /// Settings.
 ///
 /// Under the button it says how the computers are reached, how many there
@@ -44,6 +45,7 @@ class MuxbusAccountBar extends ConsumerWidget {
     final signedIn =
         ref.watch(authProvider).valueOrNull == AuthStatus.authenticated;
     final email = signedIn ? ref.watch(accountEmailProvider).valueOrNull : null;
+    final ended = ref.watch(signInEndedProvider);
     final status = ref.watch(fleetStatusProvider);
 
     // On a short screen (a landscape phone; Material's compact height class is
@@ -67,7 +69,9 @@ class MuxbusAccountBar extends ConsumerWidget {
       ),
       icon: Icon(signedIn ? Icons.cloud_done_outlined : Icons.cloud_outlined),
       label: Text(
-        signedIn ? muxbusSignedInLabel(email) : muxbusSignInLabel,
+        signedIn
+            ? muxbusSignedInLabel(email)
+            : (ended ? muxbusSignInEndedLabel : muxbusSignInLabel),
         maxLines: signedIn ? 1 : 2,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,

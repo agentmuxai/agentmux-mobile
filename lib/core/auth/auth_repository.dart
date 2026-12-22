@@ -125,6 +125,15 @@ class AuthRepository {
   final Dio _dio;
   final WebAuthenticate _authenticate;
   late final MuxbusAuthConfigSource _config;
+  final _sessionEnded = StreamController<void>.broadcast();
+
+  /// While [signOut] runs, its own revoke makes a refresh in flight fail; that
+  /// is not a session ending by itself.
+  bool _signingOut = false;
+
+  /// Fires when a refresh is refused for good and the stored session was
+  /// dropped for it.
+  Stream<void> get sessionEnded => _sessionEnded.stream;
 
   // ── Sign in ──────────────────────────────────────────────────────────────
 
@@ -171,6 +180,15 @@ class AuthRepository {
   /// ends the hosted sign-in session in the browser without waiting for it,
   /// so the next "Connect with Google" really asks.
   Future<void> signOut() async {
+    _signingOut = true;
+    try {
+      await _signOut();
+    } finally {
+      _signingOut = false;
+    }
+  }
+
+  Future<void> _signOut() async {
     // Read the session before clearing it.
     String? refreshToken;
     try {
@@ -243,24 +261,33 @@ class AuthRepository {
     return accessToken;
   }
 
-  /// Refreshes the session and returns the new access token.
+  /// Refreshes the session and returns the new access token. Throws
+  /// [AuthSessionEnded] when the refresh token is no longer accepted; any other
+  /// failure leaves the session as it is.
   Future<String> refreshTokens() async {
     final refreshToken = await _storage.readRefreshToken();
     if (refreshToken == null) throw AuthException('No refresh token');
     final config = await _config.resolve();
 
-    final response = await _dio.postUri<Map<String, dynamic>>(
-      Uri.https(config.domain, '/oauth2/token'),
-      data: {
-        'grant_type': 'refresh_token',
-        'client_id': config.clientId,
-        'refresh_token': refreshToken,
-      },
-      options: Options(
-        contentType: Headers.formUrlEncodedContentType,
-        responseType: ResponseType.json,
-      ),
-    );
+    final Response<Map<String, dynamic>> response;
+    try {
+      response = await _dio.postUri<Map<String, dynamic>>(
+        Uri.https(config.domain, '/oauth2/token'),
+        data: {
+          'grant_type': 'refresh_token',
+          'client_id': config.clientId,
+          'refresh_token': refreshToken,
+        },
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          responseType: ResponseType.json,
+        ),
+      );
+    } on DioException catch (e) {
+      if (!_isInvalidGrant(e.response)) rethrow;
+      await _endSession(refreshToken);
+      throw AuthSessionEnded();
+    }
 
     await _saveTokenResponse(
       response.data!,
@@ -271,6 +298,30 @@ class AuthRepository {
     return (await _storage.readAccessToken())!;
   }
 
+  /// The token endpoint's one answer that means the grant itself is no good
+  /// (RFC 6749 section 5.2).
+  bool _isInvalidGrant(Response<Object?>? response) {
+    if (response?.statusCode != 400) return false;
+    var body = response!.data;
+    if (body is String) {
+      try {
+        body = json.decode(body);
+      } on FormatException {
+        return false;
+      }
+    }
+    return body is Map && body['error'] == 'invalid_grant';
+  }
+
+  /// Drops the session [refused] belonged to. A newer sign-in is not ended by
+  /// an old token's refusal.
+  Future<void> _endSession(String refused) async {
+    if (_signingOut || await _storage.readRefreshToken() != refused) return;
+    await _storage.endSession();
+    _sessionEnded.add(null);
+  }
+
+  /// Whose session is stored, or whose ended by itself; null after a sign-out.
   Future<String?> getUserSub() => _storage.readUserSub();
 
   /// Forgets the session on this phone, with no call to the service: after the

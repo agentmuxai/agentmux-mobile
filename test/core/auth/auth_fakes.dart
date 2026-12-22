@@ -68,6 +68,14 @@ class FakeTokenStorage implements TokenStorage {
       values['id'] == null ? null : idTokenClaim(values['id']!, 'email');
 
   @override
+  Future<void> endSession() async {
+    log?.add('end-session');
+    final sub = values['sub'];
+    values.clear();
+    if (sub != null) values['sub'] = sub;
+  }
+
+  @override
   Future<void> clear() async {
     log?.add('clear');
     values.clear();
@@ -163,6 +171,12 @@ class FakeAuthRepository implements AuthRepository {
     this.email,
     this.available = true,
   });
+
+  /// Fire with `ended.add(null)` to end the session by itself.
+  final ended = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get sessionEnded => ended.stream;
 
   bool signedIn;
   String? email;

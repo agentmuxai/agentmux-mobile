@@ -23,6 +23,12 @@ class AuthNetworkError extends AuthException {
   AuthNetworkError() : super('Could not reach MuxBus');
 }
 
+/// The sign-in service no longer accepts this phone's refresh token: the
+/// stored session has ended and only signing in again helps.
+class AuthSessionEnded extends AuthException {
+  AuthSessionEnded() : super('Your sign-in ended');
+}
+
 /// The callback's `state` is not the one this sign-in sent, so the callback
 /// may not belong to it. Refused.
 class AuthStateMismatch extends AuthException {
