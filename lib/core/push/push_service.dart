@@ -230,8 +230,31 @@ class PushController extends Notifier<PushState> {
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
   }
 
-  /// After the account was deleted, or another account signed in: there is
-  /// nothing to ask the service.
+  /// Another account signed in on a phone still turned on for the last one,
+  /// whose sign-in ended by itself. The service gives a push token to one
+  /// account, so registering it for this one ends the old registration, and
+  /// removing that again leaves this account's notifications off. Takes no more
+  /// than a few seconds; the key goes whatever the answer.
+  Future<void> forgetForAnotherAccount() async {
+    _clearHistory();
+    if (!_platform.supported) return;
+    try {
+      if (await _keys.isEnabled()) await _takeFromLastAccount().timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('push: could not take this phone from the last account: $e');
+    }
+    await _forgetLocally();
+    state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+  }
+
+  Future<void> _takeFromLastAccount() async {
+    final token = await _platform.token();
+    if (token == null) return;
+    await _register(token, await _platform.deviceFacts());
+    await _api.deleteDevice(await _keys.deviceId());
+  }
+
+  /// After the account was deleted: there is nothing to ask the service.
   Future<void> forgetAfterAccountDeletion() async {
     _clearHistory();
     if (!_platform.supported) return;
