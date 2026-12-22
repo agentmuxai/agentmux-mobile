@@ -18,6 +18,10 @@ enum ChannelError {
   /// The computer says this device is not paired with it (the fleet routes'
   /// 403): pair again.
   notPaired,
+
+  /// The person at the paired computer stopped this device's viewing. The
+  /// pairing stands.
+  viewingStopped,
 }
 
 /// How a session is currently reading its channel.
@@ -204,6 +208,11 @@ class ChannelSession {
         if (_stopped) return;
         _report(const SessionFailure(ChannelError.notPaired));
         await _wait(unauthorizedRetry);
+      } on FleetViewingStopped {
+        if (_stopped) return;
+        _report(const SessionFailure(ChannelError.viewingStopped));
+        // At the usual rate: allowed again shows without a long wait.
+        await _wait(_pollInterval());
       } on FleetPairingRefused {
         if (_stopped) return;
         _report(const SessionFailure(ChannelError.unauthorized,
