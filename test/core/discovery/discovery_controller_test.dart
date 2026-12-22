@@ -827,6 +827,30 @@ void main() {
       });
     });
 
+    test('screens are opened at the address that last answered', () {
+      fakeAsync((async) {
+        PairedHostsRepository(store).save([testPairedHost()]);
+        async.flushMicrotasks();
+        paired.strangers.add('198.51.100.44');
+        udp.replies = [reply(viewerPort: 29811)];
+        container.read(discoveryProvider);
+        async.elapse(const Duration(seconds: 1));
+        PairingMatch match() =>
+            (container.read(discoveryProvider) as DiscoveryResults)
+                .hosts
+                .single
+                .channels
+                .single
+                .pairing!;
+        expect((match().host, match().port), ('198.51.100.20', 29800));
+
+        // Discovery's address answers: the pairing follows it again.
+        paired.strangers.clear();
+        async.elapse(const Duration(seconds: 30));
+        expect((match().host, match().port), ('198.51.100.44', 29811));
+      });
+    });
+
     test('unpairing takes the pairing off the channel', () {
       fakeAsync((async) {
         PairedHostsRepository(store).save([testPairedHost()]);

@@ -589,6 +589,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     }
   }
 
+  /// Pairings that last answered at their saved address, not discovery's.
+  final _atSaved = <String>{};
+
   /// One read of the paired computer behind channel [id]: at the address
   /// discovery reports for it, else at the stored one. An address that
   /// answered is stored, so the pairing follows a computer that moved.
@@ -604,6 +607,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     if (seen.host != paired.host || seen.port != paired.port) {
       try {
         final snapshot = await fetch(seen);
+        _atSaved.remove(pairedId);
         if (!_disposed) {
           unawaited(ref
               .read(pairedHostsProvider.notifier)
@@ -618,7 +622,13 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       }
     }
     try {
-      return await fetch(paired);
+      final snapshot = await fetch(paired);
+      if (seen.host != paired.host || seen.port != paired.port) {
+        _atSaved.add(pairedId);
+      } else {
+        _atSaved.remove(pairedId);
+      }
+      return snapshot;
     } on ViewerUnauthorized {
       rethrow;
     } on ViewerStopped {
@@ -682,12 +692,14 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     var hosts = entries.isEmpty
         ? const <HostNode>[]
         : applyPairings(
-            buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired);
+            buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired,
+            atSaved: _atSaved);
     final pairedEntries = _pairedEntries(hosts, entries, paired, now);
     if (pairedEntries.isNotEmpty) {
       entries.addAll(pairedEntries);
       hosts = applyPairings(
-          buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired);
+          buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired,
+          atSaved: _atSaved);
     }
     state = entries.isNotEmpty
         ? DiscoveryResults(hosts, cloud: _cloudStatus)

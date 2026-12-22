@@ -8,10 +8,13 @@ import 'paired_host.dart';
 /// channel name. A cloud-only channel is never matched: it has no LAN
 /// endpoint, and its agents keep the cloud screen. [used] holds pairings
 /// already given to another channel; each pairing belongs to one channel.
+/// [atSaved] holds pairings that last answered at their saved address rather
+/// than at discovery's: those are reached there.
 PairingMatch? matchPairing(
   ChannelNode channel,
   List<PairedHost> paired, {
   Set<String> used = const {},
+  Set<String> atSaved = const {},
 }) {
   if (channel.cloudOnly || paired.isEmpty) return null;
   final via = channel.via;
@@ -51,6 +54,9 @@ PairingMatch? matchPairing(
     }
   }
   if (hit == null) return null;
+  if (atSaved.contains(hit.id)) {
+    return PairingMatch(paired: hit, host: hit.host, port: hit.port);
+  }
   return PairingMatch(
     paired: hit,
     host: via.address.isNotEmpty ? via.address : hit.host,
@@ -89,7 +95,11 @@ PairedHost? pairedHostFor({
 /// A channel read from a pairing ([ChannelNode.pairedId], a paired computer
 /// discovery has not found) carries that pairing, at its stored address;
 /// every other channel is matched by [matchPairing].
-List<HostNode> applyPairings(List<HostNode> hosts, List<PairedHost> paired) {
+List<HostNode> applyPairings(
+  List<HostNode> hosts,
+  List<PairedHost> paired, {
+  Set<String> atSaved = const {},
+}) {
   if (paired.isEmpty) return hosts;
   final byId = {for (final p in paired) p.id: p};
   final used = <String>{
@@ -106,7 +116,7 @@ List<HostNode> applyPairings(List<HostNode> hosts, List<PairedHost> paired) {
     }
     // Read from a pairing since removed: it is no other pairing's.
     if (c.pairedId != null) return c;
-    final m = matchPairing(c, paired, used: used);
+    final m = matchPairing(c, paired, used: used, atSaved: atSaved);
     if (m == null) return c;
     used.add(m.paired.id);
     return c.withPairing(m);
