@@ -9,12 +9,15 @@ import 'paired_host.dart';
 /// endpoint, and its agents keep the cloud screen. [used] holds pairings
 /// already given to another channel; each pairing belongs to one channel.
 /// [atSaved] holds pairings that last answered at their saved address rather
-/// than at discovery's: those are reached there.
+/// than at discovery's: those are reached there. [nameIsShared] says another
+/// computer has this hostname and channel name too: a pairing that names no
+/// install then matches only the one at its address.
 PairingMatch? matchPairing(
   ChannelNode channel,
   List<PairedHost> paired, {
   Set<String> used = const {},
   Set<String> atSaved = const {},
+  bool nameIsShared = false,
 }) {
   if (channel.cloudOnly || paired.isEmpty) return null;
   final via = channel.via;
@@ -44,6 +47,7 @@ PairingMatch? matchPairing(
       // Two known, different install ids are two installs, whatever the
       // names say.
       if (installId != null && p.installId != null) continue;
+      if (nameIsShared && p.installId == null && p.host != via.address) continue;
       if (p.channel != null &&
           p.channel == channel.name &&
           hostname.isNotEmpty &&
@@ -74,6 +78,8 @@ PairedHost? pairedHostFor({
   required String hostname,
   required String? channel,
   required List<PairedHost> paired,
+  bool nameIsShared = false,
+  String address = '',
 }) {
   if (paired.isEmpty) return null;
   if (installId != null) {
@@ -85,6 +91,7 @@ PairedHost? pairedHostFor({
   if (name.isEmpty || channel == null) return null;
   for (final p in paired) {
     if (installId != null && p.installId != null) continue;
+    if (nameIsShared && p.installId == null && p.host != address) continue;
     if (p.channel == channel && p.hostname.toLowerCase() == name) return p;
   }
   return null;
@@ -107,7 +114,7 @@ List<HostNode> applyPairings(
       for (final c in h.channels)
         if (c.pairedId != null && byId.containsKey(c.pairedId)) c.pairedId!,
   };
-  ChannelNode pair(ChannelNode c) {
+  ChannelNode pair(ChannelNode c, List<ChannelNode> onHost) {
     final own = byId[c.pairedId];
     if (own != null) {
       return c.withPairing(
@@ -116,14 +123,24 @@ List<HostNode> applyPairings(
     }
     // Read from a pairing since removed: it is no other pairing's.
     if (c.pairedId != null) return c;
-    final m = matchPairing(c, paired, used: used, atSaved: atSaved);
+    final m = matchPairing(
+      c,
+      paired,
+      used: used,
+      atSaved: atSaved,
+      nameIsShared: onHost
+              .where((o) => !o.cloudOnly && o.pairedId == null && o.name == c.name)
+              .length >
+          1,
+    );
     if (m == null) return c;
     used.add(m.paired.id);
     return c.withPairing(m);
   }
 
   return [
-    for (final h in hosts) h.withChannels(h.channels.map(pair).toList()),
+    for (final h in hosts)
+      h.withChannels([for (final c in h.channels) pair(c, h.channels)]),
   ];
 }
 

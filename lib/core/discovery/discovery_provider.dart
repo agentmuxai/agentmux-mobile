@@ -572,6 +572,15 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       hostname: r.hostname,
       channel: r.channel,
       paired: ref.read(pairedHostsProvider),
+      // Another computer with this hostname and channel name.
+      nameIsShared: _store.records.values.any((o) =>
+          o.source == EndpointSource.lan &&
+          o.installId != null &&
+          r.installId != null &&
+          o.installId != r.installId &&
+          o.channel == r.channel &&
+          o.hostname.toLowerCase() == r.hostname.toLowerCase()),
+      address: r.address,
     );
     return paired == null || paired.invalid ? null : paired;
   }
