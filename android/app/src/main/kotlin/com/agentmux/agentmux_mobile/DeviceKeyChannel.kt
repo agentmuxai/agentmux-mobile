@@ -22,6 +22,11 @@ import java.security.spec.ECGenParameterSpec
 class DeviceKeyChannel : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
+            // For the name the computer lists this phone under; needs no alias.
+            if (call.method == "model") {
+                result.success(Build.MODEL)
+                return
+            }
             val alias = call.argument<String>("alias")
             if (alias.isNullOrEmpty()) {
                 result.error("bad_args", "no alias", null)

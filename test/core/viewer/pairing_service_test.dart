@@ -22,6 +22,8 @@ void main() {
   late List<PairedHost> stored;
   late List<String?> pins;
   late FakeDeviceKeyStore keys;
+  late List<PairedHost> paired;
+  String? model;
 
   PairingService service() => PairingService(
         clientFor: ({required host, required port, required fingerprint, token}) {
@@ -36,12 +38,62 @@ void main() {
         },
         store: (h) async => stored.add(h),
         keys: keys,
+        paired: () async => paired,
+        model: () async => model,
       );
 
   setUp(() {
     stored = [];
     pins = [];
     keys = FakeDeviceKeyStore();
+    paired = [];
+    model = null;
+  });
+
+  PairedHost earlier(String token, {String fingerprint = testFingerprint, String channel = 'stable', int at = 1}) =>
+      PairedHost(
+        id: token,
+        token: token,
+        fingerprint: fingerprint,
+        host: '198.51.100.20',
+        port: 29800,
+        hostname: 'host-a',
+        channel: channel,
+        deviceId: 'dev-$at',
+        pairedAt: DateTime.fromMillisecondsSinceEpoch(at),
+      );
+
+  Future<Map<Object?, Object?>> pairedBody() async {
+    adapter = FakeAdapter([
+      const FakeResponse(200, json: {'token': 'amxv_bmV3', 'device_id': 'dev-new', 'hostname': 'host-a', 'channel': 'stable'}),
+    ]);
+    await service().pair(_code);
+    return adapter.bodies.single as Map;
+  }
+
+  test('pairing with a computer again hands in the token of the latest earlier pairing', () async {
+    paired = [earlier('amxv_b2xk', at: 1), earlier('amxv_bGF0ZXI', at: 2)];
+    expect((await pairedBody())['replaces_token'], 'amxv_bGF0ZXI');
+  });
+
+  test('no token goes to another computer, or to another channel of this one', () async {
+    paired = [
+      earlier('amxv_b3RoZXI', fingerprint: 'f' * 64),
+      earlier('amxv_ZGV2', channel: 'dev'),
+    ];
+    expect((await pairedBody()).containsKey('replaces_token'), isFalse);
+  });
+
+  test('the computer is told the phone\'s model', () async {
+    model = 'Pixel 9';
+    expect((await pairedBody())['device_name'], 'AgentMux (Pixel 9)');
+  });
+
+  test('a device name stays within what the computer takes', () {
+    expect(defaultDeviceName('  Pixel\n9 '), 'AgentMux (Pixel9)');
+    expect(defaultDeviceName('x' * 100).length, 64);
+    expect(defaultDeviceName('x' * 100), endsWith('x)'));
+    expect(defaultDeviceName(''), defaultDeviceName(null));
   });
 
   test('200: the grant is stored with the pinned fingerprint', () async {

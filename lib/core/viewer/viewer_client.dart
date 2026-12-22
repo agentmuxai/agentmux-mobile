@@ -340,6 +340,7 @@ class ViewerClient {
     required String code,
     required String deviceName,
     String? deviceKey,
+    String? replacesToken,
   }) async {
     final Response<Object?> res;
     try {
@@ -349,6 +350,7 @@ class ViewerClient {
           'code': code,
           'device_name': deviceName,
           if (deviceKey != null) 'device_key': deviceKey,
+          if (replacesToken != null) 'replaces_token': replacesToken,
         },
       );
     } on DioException catch (e) {

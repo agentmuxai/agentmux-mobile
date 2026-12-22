@@ -158,7 +158,21 @@ final class DeviceKeys {
     ]
   }
 
+  // The hardware model ("iPhone15,2"), for the name the computer lists this
+  // phone under.
+  private func model() -> String {
+    var info = utsname()
+    uname(&info)
+    return withUnsafeBytes(of: &info.machine) { bytes in
+      String(decoding: bytes.prefix(while: { byte in byte != 0 }), as: UTF8.self)
+    }
+  }
+
   func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    if call.method == "model" {
+      result(model())
+      return
+    }
     guard let args = call.arguments as? [String: Any],
       let alias = args["alias"] as? String, !alias.isEmpty
     else {
