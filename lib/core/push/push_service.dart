@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_provider.dart';
 import '../viewer/device_key_store.dart';
 import '../viewer/paired_hosts_repository.dart' show secureStoreProvider;
+import '../viewer/secure_store.dart';
 import 'push_api.dart';
 import 'push_keys.dart';
 import 'push_models.dart';
@@ -361,21 +363,70 @@ final pushControllerProvider = NotifierProvider<PushController, PushState>(PushC
 // ── The reply-signing key ────────────────────────────────────────────────────
 
 /// The phone's signing key for notifications, in the platform key store (the
-/// same one that holds the paired-computer keys). Not used to sign anything in
+/// same one that holds the paired-computer keys). No reply is signed with it in
 /// this version; the service keeps its public half.
+///
+/// One key lasts from the time notifications are turned on until they are
+/// turned off: its public half is kept in secure storage, and every
+/// registration sends that same one.
 class PushSigningKey {
-  PushSigningKey(this._store);
-  final DeviceKeyStore _store;
+  PushSigningKey(this._keys, this._saved);
+  final DeviceKeyStore _keys;
+  final SecureStore _saved;
   static const alias = 'push-reply';
+  static const _publicName = 'push.reply_pub';
 
-  /// The public point, making the key if there is none yet.
-  Future<Uint8List> publicKey() => _store.create(alias);
+  Future<Uint8List>? _reading;
 
-  Future<void> delete() => _store.delete(alias);
+  /// The public point of this phone's reply key. A key is made only when there
+  /// is none: nothing kept yet, or the key store no longer holds the private
+  /// half (secure storage can be restored to a phone that does not have it).
+  Future<Uint8List> publicKey() =>
+      _reading ??= _keptOrNew().whenComplete(() => _reading = null);
+
+  Future<Uint8List> _keptOrNew() async {
+    final held = _point(await _saved.read(_publicName));
+    if (held != null && await _canSign()) return held;
+    // Forgotten first, so a failure below never leaves the old public half
+    // beside a new key.
+    await _saved.delete(_publicName);
+    final made = await _keys.create(alias);
+    await _saved.write(_publicName, base64.encode(made));
+    return made;
+  }
+
+  /// Whether the key store still has the private half. What is signed is not a
+  /// reply and the signature is dropped.
+  Future<bool> _canSign() async {
+    try {
+      await _keys.sign(alias, Uint8List.fromList(utf8.encode('amx-key-check')));
+      return true;
+    } on DeviceKeyException {
+      return false;
+    }
+  }
+
+  static Uint8List? _point(String? kept) {
+    if (kept == null) return null;
+    try {
+      final bytes = base64.decode(kept);
+      return bytes.length == 65 && bytes[0] == 0x04 ? bytes : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> delete() async {
+    await _saved.delete(_publicName);
+    await _keys.delete(alias);
+  }
 }
 
 final pushSigningKeyProvider = Provider<PushSigningKey>(
-  (ref) => PushSigningKey(ref.watch(deviceKeyStoreProvider)),
+  (ref) => PushSigningKey(
+    ref.watch(deviceKeyStoreProvider),
+    ref.watch(secureStoreProvider),
+  ),
 );
 
 // ── The history ──────────────────────────────────────────────────────────────

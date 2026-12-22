@@ -13,6 +13,12 @@ import 'push_fakes.dart';
 
 class Rig {
   Rig({bool supported = true}) : platform = FakePushPlatform(supported: supported) {
+    start();
+  }
+
+  /// The app started again on the same phone: what is stored stays, what was
+  /// in memory is gone.
+  void start() {
     container = ProviderContainer(overrides: [
       pushPlatformProvider.overrideWithValue(platform),
       pushApiProvider.overrideWithValue(api),
@@ -25,7 +31,7 @@ class Rig {
   final api = FakePushApi();
   final store = InMemorySecureStore();
   final keys = FakeDeviceKeyStore();
-  late final ProviderContainer container;
+  late ProviderContainer container;
 
   PushController get push => container.read(pushControllerProvider.notifier);
   PushState get state => container.read(pushControllerProvider);
@@ -42,6 +48,53 @@ void main() {
     await r.push.forgetForSignOut();
     expect(r.api.log, isEmpty);
     expect(r.platform.permissionAsks, 0);
+  });
+
+  group('the reply key', () {
+    String signPub(Rig r, int i) => r.api.registrations[i].toJson()['sign_pub'] as String;
+
+    test('two fresh starts register the same sign_pub', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.start();
+      await r.push.load();
+      r.start();
+      await r.push.load();
+      expect(r.api.registrations, hasLength(3));
+      expect(signPub(r, 1), signPub(r, 0));
+      expect(signPub(r, 2), signPub(r, 0));
+    });
+
+    test('a new token is registered with the same sign_pub', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.platform.refreshes.add(const PushToken(platform: 'ios', token: 'bb22', apnsEnv: 'sandbox'));
+      await pumpEventQueue();
+      expect(r.api.registrations, hasLength(2));
+      expect(signPub(r, 1), signPub(r, 0));
+    });
+
+    test('a phone whose key store lost the key makes and keeps a new one', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.keys.keys.clear();
+      // Something in the way of the same bytes being made again.
+      await r.keys.create('another');
+      r.start();
+      await r.push.load();
+      r.start();
+      await r.push.load();
+      expect(signPub(r, 1), isNot(signPub(r, 0)));
+      expect(signPub(r, 2), signPub(r, 1));
+    });
+
+    test('turning notifications off drops it', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.disable();
+      expect(r.store.values['push.reply_pub'], isNull);
+      expect(r.keys.keys, isEmpty);
+    });
   });
 
   group('turning notifications on', () {
