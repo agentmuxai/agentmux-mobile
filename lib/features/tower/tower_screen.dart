@@ -11,6 +11,7 @@ import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
 import '../discovery/channel_terminals.dart' show PanesKey;
+import '../../core/viewer/pinned_tls.dart';
 
 /// What the channel list says on a paired computer's Tower row.
 sealed class TowerSummary {
@@ -40,6 +41,11 @@ class TowerUnpaired extends TowerSummary {
   const TowerUnpaired();
 }
 
+/// The computer's certificate is not the paired one.
+class TowerCertificateChanged extends TowerSummary {
+  const TowerCertificateChanged();
+}
+
 /// The desktop's own words for the setting, in Tower's menu.
 const towerShareSetting = "Share this computer's processes with paired devices";
 
@@ -61,8 +67,10 @@ final channelTowerProvider = FutureProvider.autoDispose.family<TowerSummary, Pan
     return const TowerNotShared();
   } on ViewerNotFound {
     return const TowerTooOld();
-  } catch (_) {
-    return const TowerUnreachable();
+  } catch (e) {
+    return isCertificateRefusal(e)
+        ? const TowerCertificateChanged()
+        : const TowerUnreachable();
   } finally {
     client.close();
   }
@@ -79,6 +87,7 @@ String towerSummaryText(TowerSummary? s) => switch (s) {
       TowerTooOld() => 'Needs a newer AgentMux',
       TowerUnreachable() => "Can't reach it",
       TowerUnpaired() => 'Pair again',
+      TowerCertificateChanged() => 'Pair again',
     };
 
 /// A paired computer's Tower, read-only (step 4): its totals, each task (an
@@ -156,8 +165,10 @@ class _TowerScreenState extends ConsumerState<TowerScreen> {
       next = const TowerTooOld();
     } on ViewerUnauthorized {
       next = const TowerUnpaired();
-    } catch (_) {
-      next = const TowerUnreachable();
+    } catch (e) {
+      next = isCertificateRefusal(e)
+          ? const TowerCertificateChanged()
+          : const TowerUnreachable();
     } finally {
       client.close();
       _loading = false;
@@ -207,6 +218,7 @@ class _TowerScreenState extends ConsumerState<TowerScreen> {
         TowerUnpaired() => const _Message(
             'This device was unpaired on the computer.\n\nPair again to see its Tower.',
           ),
+        TowerCertificateChanged() => const _Message(certificateChangedText),
         TowerNow(:final snapshot) => _Snapshot(
             snapshot: snapshot,
             filterBox: _filterBox,

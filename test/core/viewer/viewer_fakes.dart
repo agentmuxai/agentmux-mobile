@@ -16,11 +16,16 @@ class InMemorySecureStore implements SecureStore {
   final values = <String, String>{};
   var writes = 0;
 
+  /// A write of [holdKey] waits for [holdWrite].
+  String? holdKey;
+  Completer<void>? holdWrite;
+
   @override
   Future<String?> read(String key) async => values[key];
 
   @override
   Future<void> write(String key, String value) async {
+    if (key == holdKey) await holdWrite?.future;
     writes++;
     values[key] = value;
   }

@@ -8,6 +8,7 @@ import '../../core/fleet/channel_session.dart';
 import '../../core/viewer/feed_events.dart';
 import '../../core/viewer/viewer_client.dart';
 import 'transcript.dart';
+import '../../core/viewer/pinned_tls.dart';
 
 /// Opens the feed stream, resuming after [lastEventId] when given. See
 /// `ViewerClient.feed` for what it emits.
@@ -26,6 +27,9 @@ enum FeedConnection {
 
   /// The computer refused the token: this device was unpaired there.
   unauthorized,
+
+  /// The computer's certificate is not the paired one; still being tried.
+  certificateChanged,
 
   /// The agent is unknown on the computer or hidden from paired devices.
   notFound,
@@ -168,6 +172,7 @@ class FeedController extends ChangeNotifier {
 
   Future<void> _loop(int run) async {
     while (run == _run) {
+      var refused = false;
       try {
         await _streamOnce(run);
       } on ViewerUnauthorized {
@@ -186,11 +191,14 @@ class FeedController extends ChangeNotifier {
         // Resuming from the same place would be sent the same event again,
         // for ever: start over from a snapshot instead.
         _forgetPlace();
-      } catch (_) {
+      } catch (e) {
         // Any other failure is a lost connection: back off and retry.
+        refused = isCertificateRefusal(e);
       }
       if (run != _run) return;
-      _set(FeedConnection.reconnecting);
+      _set(refused
+          ? FeedConnection.certificateChanged
+          : FeedConnection.reconnecting);
       await _wait(fullJitterBackoff(_attempt++, _random));
     }
   }

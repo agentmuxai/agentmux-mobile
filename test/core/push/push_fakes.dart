@@ -60,6 +60,9 @@ class FakePushApi implements PushApi {
   Object? failRegisterWith;
   Object? failGetPrefsWith;
   Completer<void>? holdDelete;
+  Completer<void>? holdRegister;
+  Completer<void>? holdGetPrefs;
+  Completer<void>? holdDeviceEnabled;
 
   void _maybeFail() {
     final e = failWith;
@@ -71,6 +74,7 @@ class FakePushApi implements PushApi {
     log.add('register');
     final e = failRegisterWith;
     if (e != null) throw e;
+    await holdRegister?.future;
     registrations.add(registration);
   }
 
@@ -84,6 +88,7 @@ class FakePushApi implements PushApi {
   @override
   Future<void> setDeviceEnabled(String deviceId, bool enabled) async {
     log.add('device-enabled $enabled');
+    await holdDeviceEnabled?.future;
     _maybeFail();
   }
 
@@ -98,6 +103,7 @@ class FakePushApi implements PushApi {
     log.add('get-prefs');
     final e = failGetPrefsWith;
     if (e != null) throw e;
+    await holdGetPrefs?.future;
     return prefs;
   }
 
@@ -148,6 +154,7 @@ class FakePushPlatform implements PushPlatform {
   final taps = StreamController<void>.broadcast();
   var permissionAsks = 0;
   var launchOpen = false;
+  Completer<void>? holdFacts;
 
   @override
   Future<PushPermission> requestPermission() async {
@@ -168,8 +175,10 @@ class FakePushPlatform implements PushPlatform {
   Future<bool> takeLaunchOpen() async => launchOpen;
 
   @override
-  Future<PushDeviceFacts> deviceFacts() async =>
-      const PushDeviceFacts(name: "Asaf's iPhone", timeZone: 'America/Los_Angeles');
+  Future<PushDeviceFacts> deviceFacts() async {
+    await holdFacts?.future;
+    return const PushDeviceFacts(name: "Asaf's iPhone", timeZone: 'America/Los_Angeles');
+  }
 }
 
 DioException offline() => DioException.connectionError(

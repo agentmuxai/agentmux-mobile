@@ -6,9 +6,11 @@ import 'package:agentmux_mobile/core/viewer/viewer_client.dart';
 import 'package:agentmux_mobile/features/feed/feed_controller.dart';
 import 'package:agentmux_mobile/features/feed/transcript.dart';
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../core/viewer/tls_errors.dart';
 import 'claude_fixtures.dart';
 
 /// Always the top of the backoff range, so waits are predictable.
@@ -118,6 +120,28 @@ void main() {
         ..add(_snapshot(gen: '2', next: 1, lines: [userPrompt('fresh')]));
       async.flushMicrotasks();
       expect(_texts(c), ['fresh']);
+      expect(c.connection, FeedConnection.live);
+      c.dispose();
+    });
+  });
+
+  test('a refused certificate says so, and keeps trying', () {
+    fakeAsync((async) {
+      feed.refuseWith = DioException(
+        requestOptions: RequestOptions(path: '/'),
+        error: refusedCertificate,
+      );
+      final c = controller()..start();
+      async.flushMicrotasks();
+      expect(c.connection, FeedConnection.certificateChanged);
+      expect(unauthorized, 0, reason: 'the pairing stands');
+
+      feed.refuseWith = null;
+      async.elapse(const Duration(seconds: 2));
+      feed.last
+        ..add(null)
+        ..add(_snapshot());
+      async.flushMicrotasks();
       expect(c.connection, FeedConnection.live);
       c.dispose();
     });

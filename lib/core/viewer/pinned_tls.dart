@@ -64,6 +64,25 @@ HttpClientAdapter pinnedAdapter(String pin) => IOHttpClientAdapter(
           cert != null && certificateMatchesPin(cert.der, pin),
     );
 
+/// What a screen says when the computer's certificate is not the paired one.
+/// The pairing is kept.
+const certificateChangedText =
+    "This computer's certificate has changed. Pair this device again.";
+
+/// Whether [error] says a certificate was refused. A TLS connection that fails
+/// any other way (dropped during the handshake, a peer that doesn't speak TLS)
+/// is not that.
+bool isCertificateRefusal(Object error) {
+  if (error is DioException) {
+    if (error.type == DioExceptionType.badCertificate) return true;
+    final cause = error.error;
+    return cause != null && isCertificateRefusal(cause);
+  }
+  return error is TlsException &&
+      '${error.message} ${error.osError?.message}'
+          .contains('CERTIFICATE_VERIFY_FAILED');
+}
+
 /// Whether [error] is the TLS pin refusing the desktop's certificate.
 bool isPinRejection(Object error) {
   // A HandshakeException is a TlsException.

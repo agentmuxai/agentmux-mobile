@@ -22,6 +22,10 @@ enum ChannelError {
   /// The person at the paired computer stopped this device's viewing. The
   /// pairing stands.
   viewingStopped,
+
+  /// The paired computer's certificate is not the one it was paired with: pair
+  /// again. The pairing stands.
+  certificateChanged,
 }
 
 /// How a session is currently reading its channel.
@@ -208,6 +212,10 @@ class ChannelSession {
         if (_stopped) return;
         _report(const SessionFailure(ChannelError.notPaired));
         await _wait(unauthorizedRetry);
+      } on FleetCertificateChanged {
+        if (_stopped) return;
+        _report(const SessionFailure(ChannelError.certificateChanged));
+        await _wait(fullJitterBackoff(_attempt++, _random));
       } on FleetViewingStopped {
         if (_stopped) return;
         _report(const SessionFailure(ChannelError.viewingStopped));

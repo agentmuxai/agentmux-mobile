@@ -130,6 +130,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           'This device was unpaired on the computer',
           'Pair again to watch its terminals.',
         ),
+      TerminalConnection.certificateChanged => (
+          "This computer's certificate has changed",
+          'Pair this device again to watch its terminals.',
+        ),
       TerminalConnection.notFound => (
           'This terminal can\'t be watched',
           'It was closed on the computer, or it belongs to an agent hidden '

@@ -316,6 +316,45 @@ void main() {
       expect(r.state.status, PushStatus.off);
     });
 
+    test('a removal that sign-out could not make is made after the next sign-in', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.failWith = offline();
+      await r.push.forgetForSignOut();
+      expect(r.store.values['push.take_over'], '1');
+
+      r.api.failWith = null;
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, ['register', startsWith('delete-device ')]);
+      expect(r.store.values['push.take_over'], isNull);
+      expect(r.store.values['push.key'], isNull);
+      expect(r.state.status, PushStatus.off);
+    });
+
+    testWidgets('a removal that sign-out stopped waiting for is made again', (tester) async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.holdDelete = Completer<void>();
+      var done = false;
+      unawaited(r.push.forgetForSignOut().then((_) => done = true));
+      await tester.pump(const Duration(seconds: 6));
+      expect(done, isTrue);
+      expect(r.store.values['push.take_over'], '1');
+    });
+
+    test('a sign-out the service heard leaves nothing to do', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.forgetForSignOut();
+      expect(r.store.values['push.take_over'], isNull);
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, isEmpty);
+    });
+
     test('sign-out of a phone that never had notifications asks nothing', () async {
       final r = Rig();
       await r.push.forgetForSignOut();
@@ -329,6 +368,135 @@ void main() {
       await r.push.forgetAfterAccountDeletion();
       expect(r.api.log, isEmpty);
       expect(r.store.values['push.key'], isNull);
+    });
+  });
+
+  group('signing out while something is still on its way', () {
+    /// Turned on, then started again with the answer to [hold] outstanding.
+    Future<(Rig, Completer<void>, Future<void>)> loading({
+      required bool register,
+    }) async {
+      final r = Rig();
+      await r.push.enable();
+      final held = Completer<void>();
+      if (register) {
+        r.api.holdRegister = held;
+      } else {
+        r.api.holdGetPrefs = held;
+      }
+      r.start();
+      final load = r.push.load();
+      await pumpEventQueue();
+      return (r, held, load);
+    }
+
+    test('settings read late do not turn the switch on again', () async {
+      final (r, held, load) = await loading(register: false);
+      r.api.prefs = const PushPrefs(mutedAgents: ['theirs']);
+      await r.push.forgetForSignOut();
+      held.complete();
+      await load;
+      expect(r.state.status, PushStatus.off);
+      expect(r.state.prefs.mutedAgents, isEmpty);
+    });
+
+    test('a registration that lands late is removed after the next sign-in', () async {
+      final (r, held, load) = await loading(register: true);
+      await r.push.forgetForSignOut();
+      held.complete();
+      await load;
+      expect(r.state.status, PushStatus.off);
+      expect(r.store.values['push.take_over'], '1');
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.store.values['push.key'], isNull);
+    });
+
+    test('turning on does not finish after a sign-out', () async {
+      final r = Rig();
+      final held = r.api.holdRegister = Completer<void>();
+      final enable = r.push.enable();
+      await pumpEventQueue();
+      await r.push.forgetForSignOut();
+      held.complete();
+      await enable;
+      expect(r.state.status, PushStatus.off);
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.store.values['push.take_over'], '1');
+      expect(r.store.values['push.key'], isNull);
+    });
+  });
+
+  group('what one person had is not used for the next', () {
+    for (final supported in [true, false]) {
+      final where = supported ? 'with notifications off' : 'on a device without pushes';
+      test('settings read before a sign-out are not written after it, $where', () async {
+        final r = Rig(supported: supported);
+        r.api.prefs = const PushPrefs(mutedAgents: ['theirs']);
+        await r.push.muteAgent('also-theirs');
+        await r.push.forgetForSignOut();
+        expect(r.state.prefs.mutedAgents, isEmpty);
+
+        // The next person's settings can't be read yet.
+        r.api.failGetPrefsWith = offline();
+        r.api.puts.clear();
+        await r.push.muteAgent('mine');
+        expect(r.api.puts, isEmpty);
+      });
+    }
+
+    test('a sign-out while turning on is being saved leaves the phone off', () async {
+      final r = Rig();
+      r.store.holdKey = 'push.enabled';
+      final held = r.store.holdWrite = Completer<void>();
+      final enable = r.push.enable();
+      await pumpEventQueue();
+      await r.push.forgetForSignOut();
+      held.complete();
+      await enable;
+      expect(r.state.status, PushStatus.off);
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.store.values['push.key'], isNull);
+      expect(r.store.values['push.take_over'], '1');
+    });
+
+    test('a new token that was on its way at sign-out registers nothing', () async {
+      final r = Rig();
+      await r.push.enable();
+      final held = r.platform.holdFacts = Completer<void>();
+      r.platform.refreshes.add(const PushToken(platform: 'ios', token: 'bb22', apnsEnv: 'sandbox'));
+      await pumpEventQueue();
+      await r.push.forgetForSignOut();
+      r.api.log.clear();
+      held.complete();
+      await pumpEventQueue();
+      expect(r.api.log, isEmpty);
+    });
+
+    test('a switch that fails after a sign-out shows nothing to the next person', () async {
+      final r = Rig();
+      await r.push.enable();
+      final held = r.api.holdDeviceEnabled = Completer<void>();
+      final change = r.push.setDeviceEnabled(false);
+      await pumpEventQueue();
+      await r.push.forgetForSignOut();
+      held.completeError(offline());
+      await change;
+      expect(r.state.error, isNull);
+      expect(r.state.status, PushStatus.off);
+    });
+
+    test('opening the settings during a sign-out registers nothing', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.log.clear();
+      final held = r.api.holdDelete = Completer<void>();
+      final signOut = r.push.forgetForSignOut();
+      await pumpEventQueue();
+      await r.push.load();
+      held.complete();
+      await signOut;
+      expect(r.api.log, isNot(contains('register')));
+      expect(r.state.status, PushStatus.off);
     });
   });
 

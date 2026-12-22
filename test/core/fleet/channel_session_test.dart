@@ -10,6 +10,9 @@ import 'package:agentmux_mobile/core/discovery/peer_fields.dart';
 import 'package:agentmux_mobile/core/fleet/channel_session.dart';
 import 'package:agentmux_mobile/core/fleet/fleet_snapshot.dart';
 import 'package:agentmux_mobile/core/fleet/fleet_transport.dart';
+import 'package:agentmux_mobile/core/viewer/paired_fleet_transport.dart';
+
+import '../viewer/tls_errors.dart';
 
 FleetSnapshot _snap(int rev, List<String> agents, {String epoch = 'e1'}) =>
     FleetSnapshot(
@@ -81,6 +84,30 @@ void main() {
         }
       }
     });
+  });
+
+  group('a paired computer', () {
+    for (final (name, thrown, error) in [
+      ('a refused certificate', refusedCertificate, ChannelError.certificateChanged),
+      ('a dropped handshake', droppedHandshake, ChannelError.unreachable),
+    ]) {
+      test('$name is reported as ${error.name}', () {
+        fakeAsync((async) {
+          final updates = <SessionUpdate>[];
+          final session = ChannelSession(
+            transport: PairedFleetTransport(() async => throw thrown),
+            onUpdate: updates.add,
+            startMode: SessionMode.legacy,
+            random: Random(7),
+          )..start();
+          async.flushMicrotasks();
+          final failure = updates.single as SessionFailure;
+          expect(failure.error, error);
+          expect(failure.pairingRefused, isFalse);
+          session.stop();
+        });
+      });
+    }
   });
 
   group('ChannelSession', () {

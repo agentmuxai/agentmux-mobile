@@ -30,6 +30,7 @@ import 'mdns_scanner.dart';
 import 'models/lan_instance.dart';
 import 'network_environment.dart';
 import 'udp_broadcast_prober.dart';
+import '../viewer/pinned_tls.dart';
 
 // Compile-time constants injected by scripts/run-emulator.sh via --dart-define.
 // Empty strings in production / normal flutter run (no defines passed).
@@ -571,6 +572,15 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       hostname: r.hostname,
       channel: r.channel,
       paired: ref.read(pairedHostsProvider),
+      // Another computer with this hostname and channel name.
+      nameIsShared: _store.records.values.any((o) =>
+          o.source == EndpointSource.lan &&
+          o.installId != null &&
+          r.installId != null &&
+          o.installId != r.installId &&
+          o.channel == r.channel &&
+          o.hostname.toLowerCase() == r.hostname.toLowerCase()),
+      address: r.address,
     );
     return paired == null || paired.invalid ? null : paired;
   }
@@ -588,6 +598,9 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     }
   }
 
+  /// Pairings that last answered at their saved address, not discovery's.
+  final _atSaved = <String>{};
+
   /// One read of the paired computer behind channel [id]: at the address
   /// discovery reports for it, else at the stored one. An address that
   /// answered is stored, so the pairing follows a computer that moved.
@@ -599,9 +612,11 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     final seen = r == null
         ? paired
         : paired.copyWith(host: r.address, port: r.viewerPort ?? paired.port);
+    Object? refused;
     if (seen.host != paired.host || seen.port != paired.port) {
       try {
         final snapshot = await fetch(seen);
+        _atSaved.remove(pairedId);
         if (!_disposed) {
           unawaited(ref
               .read(pairedHostsProvider.notifier)
@@ -610,11 +625,28 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         return snapshot;
       } on ViewerUnauthorized {
         rethrow;
-      } catch (_) {
+      } catch (e) {
         // Not this computer, or not answering there.
+        if (isCertificateRefusal(e)) refused = e;
       }
     }
-    return fetch(paired);
+    try {
+      final snapshot = await fetch(paired);
+      if (seen.host != paired.host || seen.port != paired.port) {
+        _atSaved.add(pairedId);
+      } else {
+        _atSaved.remove(pairedId);
+      }
+      return snapshot;
+    } on ViewerUnauthorized {
+      rethrow;
+    } on ViewerStopped {
+      rethrow;
+    } catch (_) {
+      // A computer that moved and has another certificate is not just gone.
+      if (refused != null) throw refused;
+      rethrow;
+    }
   }
 
   void _tick() {
@@ -669,12 +701,14 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     var hosts = entries.isEmpty
         ? const <HostNode>[]
         : applyPairings(
-            buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired);
+            buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired,
+            atSaved: _atSaved);
     final pairedEntries = _pairedEntries(hosts, entries, paired, now);
     if (pairedEntries.isNotEmpty) {
       entries.addAll(pairedEntries);
       hosts = applyPairings(
-          buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired);
+          buildHostTrees(entries, cloudListCurrent: cloudCurrent), paired,
+          atSaved: _atSaved);
     }
     state = entries.isNotEmpty
         ? DiscoveryResults(hosts, cloud: _cloudStatus)

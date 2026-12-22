@@ -9,6 +9,7 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'tls_errors.dart';
 import 'viewer_fakes.dart';
 
 const _hello = {
@@ -198,6 +199,30 @@ void main() {
         poller.stop();
         async.elapse(const Duration(minutes: 1));
         expect(reads, hasLength(2));
+      });
+    });
+
+    test('a refused certificate is told apart from no answer, and still asked', () {
+      fakeAsync((async) {
+        Object thrown = refusedCertificate;
+        final errors = <ChannelError>[];
+        var reads = 0;
+        final poller = PairedHostPoller(
+          fetch: (_) async {
+            reads++;
+            throw thrown;
+          },
+          onResult: (_, r) => errors.add((r as PairedPollFailed).error),
+        );
+        poller.sync([testPairedHost()]);
+        async.flushMicrotasks();
+        expect(errors, [ChannelError.certificateChanged]);
+
+        thrown = droppedHandshake;
+        async.elapse(PairedHostPoller.interval);
+        expect(errors.last, ChannelError.unreachable);
+        expect(reads, 2);
+        poller.stop();
       });
     });
 

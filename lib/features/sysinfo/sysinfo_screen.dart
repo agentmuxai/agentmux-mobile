@@ -13,6 +13,7 @@ import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
+import '../../core/viewer/pinned_tls.dart';
 
 /// A paired computer's CPU and memory, live
 /// (`PLAN_CHANNEL_AS_ONE_LIST_2026_10_13.md` step 3b): the last few minutes
@@ -29,7 +30,14 @@ class SysinfoScreen extends ConsumerStatefulWidget {
   ConsumerState<SysinfoScreen> createState() => _SysinfoScreenState();
 }
 
-enum SysinfoConnection { connecting, live, reconnecting, tooOld, unpaired }
+enum SysinfoConnection {
+  connecting,
+  live,
+  reconnecting,
+  tooOld,
+  unpaired,
+  certificateChanged,
+}
 
 /// How far back the charts reach.
 const sysinfoWindow = Duration(minutes: 5);
@@ -122,16 +130,20 @@ class _SysinfoScreenState extends ConsumerState<SysinfoScreen> {
           _close();
           return;
         }
-        _reconnectSoon();
+        _reconnectSoon(isCertificateRefusal(e)
+            ? SysinfoConnection.certificateChanged
+            : SysinfoConnection.reconnecting);
       },
       onDone: _reconnectSoon,
       cancelOnError: true,
     );
   }
 
-  void _reconnectSoon() {
+  void _reconnectSoon([
+    SysinfoConnection shown = SysinfoConnection.reconnecting,
+  ]) {
     if (!mounted || _paused) return;
-    setState(() => _connection = SysinfoConnection.reconnecting);
+    setState(() => _connection = shown);
     _retry?.cancel();
     // Backs off with jitter, as the feeds do: a computer that is off is not
     // asked every 3 seconds for as long as the screen is open.
@@ -162,6 +174,7 @@ class _SysinfoScreenState extends ConsumerState<SysinfoScreen> {
       body: ContentWidth(child: switch (_connection) {
         SysinfoConnection.tooOld => const _Message('Update AgentMux on the computer to see its Sysinfo here.'),
         SysinfoConnection.unpaired => const _Message('This device was unpaired on the computer.'),
+        SysinfoConnection.certificateChanged => const _Message(certificateChangedText),
         _ when latest == null => const Center(child: CircularProgressIndicator()),
         _ => ListView(
             padding: const EdgeInsets.all(12),

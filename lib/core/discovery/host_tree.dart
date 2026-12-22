@@ -273,8 +273,14 @@ List<HostNode> buildHostTrees(
 
 HostNode _build(Iterable<_Resolved> group, {required String key, String? os}) {
   final first = group.first.entry.instance;
-  final builder =
-      _HostBuilder(first.hostname.isNotEmpty ? first.hostname : first.address);
+  final found = [
+    for (final r in group)
+      if (!r.cloudOnly && r.entry.pairedId == null) r.entry.instance,
+  ];
+  final builder = _HostBuilder(
+    first.hostname.isNotEmpty ? first.hostname : first.address,
+    found,
+  );
   for (final r in group) {
     builder.add(r);
   }
@@ -405,9 +411,43 @@ class _ChannelBuilder {
 }
 
 class _HostBuilder {
-  _HostBuilder(this.name);
+  _HostBuilder(this.name, this._found) {
+    final installs = <String, Set<String>>{};
+    for (final i in _found) {
+      final id = i.installId;
+      if (id != null) (installs[channelLabel(i)] ??= {}).add(id);
+    }
+    _shared = {
+      for (final e in installs.entries)
+        if (e.value.length > 1) e.key,
+    };
+  }
 
   final String name;
+
+  /// The instances discovery found on this host name.
+  final List<LanInstance> _found;
+
+  /// Channel names more than one install claims: computers with the same
+  /// hostname, platform and channel. Each keeps a channel of its own.
+  late final Set<String> _shared;
+
+  /// The key of [instance]'s own channel.
+  String _ownKey(LanInstance instance) {
+    final label = channelLabel(instance);
+    final id = instance.installId;
+    return id != null && _shared.contains(label) ? '$label@$id' : label;
+  }
+
+  /// The key of channel [tag] as [from] reports it: the one on the same
+  /// computer (the same address) when there is more than one computer here.
+  String _reportedKey(String tag, LanInstance from) {
+    if (_shared.isEmpty) return tag;
+    for (final i in _found) {
+      if (channelLabel(i) == tag && i.address == from.address) return _ownKey(i);
+    }
+    return '$tag@${from.address}';
+  }
   final _channels = <String, _ChannelBuilder>{};
   int? _channelsRunning;
 
@@ -438,8 +478,9 @@ class _HostBuilder {
     // A paired computer read over its viewer listener is its own channel,
     // keyed by pairing: it only reaches the tree when no discovered channel
     // is that pairing's, so it never takes over one of the same name.
-    final ownKey =
-        entry.pairedId == null ? ownName : 'paired:${entry.pairedId}';
+    final ownKey = entry.pairedId == null
+        ? _ownKey(instance)
+        : 'paired:${entry.pairedId}';
     // The instance itself is the authority for its own channel, even if a
     // sibling already created that channel from its agent list.
     final own = _channels.putIfAbsent(
@@ -454,9 +495,10 @@ class _HostBuilder {
       if (tag == null || tag == ownName) {
         own.addAgent(agent);
       } else {
+        final key = _reportedKey(tag, instance);
         _channels
             .putIfAbsent(
-                tag, () => _ChannelBuilder(tag, tag, entry, own: false))
+                key, () => _ChannelBuilder(key, tag, entry, own: false))
             .addAgent(agent);
       }
     }

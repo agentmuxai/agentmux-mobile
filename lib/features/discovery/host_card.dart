@@ -362,6 +362,8 @@ String _errorText(ChannelError e) => switch (e) {
       ChannelError.unauthorized => 'not authorised',
       ChannelError.notPaired => 'not paired: pair this device again',
       ChannelError.viewingStopped => 'viewing stopped on the computer',
+      ChannelError.certificateChanged =>
+        'certificate changed: pair this device again',
     };
 
 String _ago(DateTime t) {
