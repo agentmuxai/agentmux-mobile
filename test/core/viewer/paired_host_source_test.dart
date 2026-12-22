@@ -152,6 +152,16 @@ void main() {
           Presence.stale);
     });
 
+    test('viewing stopped there says so and keeps the pairing', () {
+      final reading = const PairedReading()
+          .after(PairedPollOk(_snapshot()), now)
+          .after(const PairedPollFailed(ChannelError.viewingStopped), now);
+      final e = pairedFleetEntry(testPairedHost(), reading, now)!;
+      expect(e.error, ChannelError.viewingStopped);
+      expect(e.pairedId, testPairedHost().id);
+      expect(e.instance.agents.single.name, 'AgentA');
+    });
+
     test('a refused pairing shows as such, read or not', () {
       final e = pairedFleetEntry(testPairedHost(invalid: true), null, now)!;
       expect(e.error, ChannelError.unauthorized);
@@ -236,6 +246,21 @@ void main() {
         poller.sync(const <PairedHost>[]);
         async.elapse(const Duration(seconds: 2));
         expect(results, isEmpty);
+        poller.stop();
+      });
+    });
+
+    test('a stopped device is viewing stopped, never unauthorized', () {
+      fakeAsync((async) {
+        final results = <PairedPollResult>[];
+        final poller = PairedHostPoller(
+          fetch: (h) async => throw const ViewerStopped(),
+          onResult: (h, r) => results.add(r),
+        );
+        poller.sync([testPairedHost()]);
+        async.flushMicrotasks();
+        expect((results.single as PairedPollFailed).error,
+            ChannelError.viewingStopped);
         poller.stop();
       });
     });

@@ -239,6 +239,21 @@ void main() {
       );
     });
 
+    test('403 stopped_by_host is ViewerStopped, another 403 is not', () async {
+      await expectLater(
+        _client(FakeAdapter([
+          const FakeResponse(403, json: {'reason': 'stopped_by_host'}),
+        ])).agents(),
+        throwsA(isA<ViewerStopped>()),
+      );
+      await expectLater(
+        _client(FakeAdapter([
+          const FakeResponse(403, json: {'reason': 'computers_off'}),
+        ])).agents(),
+        throwsA(allOf(isA<ViewerForbidden>(), isNot(isA<ViewerStopped>()))),
+      );
+    });
+
     test('401 is ViewerUnauthorized, 404 ViewerNotFound', () async {
       await expectLater(
         _client(FakeAdapter([const FakeResponse(401, chunks: [])]))

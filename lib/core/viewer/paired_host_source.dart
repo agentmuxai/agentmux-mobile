@@ -244,6 +244,9 @@ class PairedHostPoller {
     } on ViewerUnauthorized {
       result = const PairedPollFailed(ChannelError.unauthorized);
       _log(host, 'refused this device (401)');
+    } on ViewerStopped {
+      result = const PairedPollFailed(ChannelError.viewingStopped);
+      _log(host, "has stopped this device's viewing");
     } catch (e) {
       result = const PairedPollFailed(ChannelError.unreachable);
       // The type only: the token is never part of what is logged.

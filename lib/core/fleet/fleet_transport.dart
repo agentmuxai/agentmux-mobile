@@ -61,6 +61,15 @@ class FleetPairingRefused implements Exception {
   String toString() => 'FleetPairingRefused';
 }
 
+/// The person at the paired computer stopped this device's viewing
+/// (`403 stopped_by_host`). The pairing stands.
+class FleetViewingStopped implements Exception {
+  const FleetViewingStopped();
+
+  @override
+  String toString() => 'FleetViewingStopped';
+}
+
 /// How a session talks to one channel. An interface so the session's
 /// timing and fallback logic can be tested against a scripted fake.
 abstract class FleetTransport {

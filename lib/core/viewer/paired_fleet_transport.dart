@@ -28,6 +28,8 @@ class PairedFleetTransport implements FleetTransport {
       snapshot = await _read();
     } on ViewerUnauthorized {
       throw const FleetPairingRefused();
+    } on ViewerStopped {
+      throw const FleetViewingStopped();
     }
     // Hostname and channel stay as discovery has them: they are what ties the
     // channel to its pairing.

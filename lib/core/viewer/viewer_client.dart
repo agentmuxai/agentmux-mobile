@@ -41,6 +41,15 @@ class ViewerForbidden implements Exception {
   String toString() => 'ViewerForbidden';
 }
 
+/// `403 stopped_by_host`: the person at the computer stopped this device's
+/// viewing. It stays paired, and reads again once they allow it.
+class ViewerStopped extends ViewerForbidden {
+  const ViewerStopped();
+
+  @override
+  String toString() => 'ViewerStopped';
+}
+
 /// Why pairing failed, each with what the user can do about it.
 enum PairingFailure {
   /// `401`: the code expired, was used, or was mistyped.
@@ -478,10 +487,15 @@ class ViewerClient {
 
   static Object _mapped(DioException e) => switch (e.response?.statusCode) {
         401 => const ViewerUnauthorized(),
-        403 => const ViewerForbidden(),
+        403 => _saysStopped(e.response?.data)
+            ? const ViewerStopped()
+            : const ViewerForbidden(),
         404 => const ViewerNotFound(),
         _ => e,
       };
+
+  static bool _saysStopped(Object? body) =>
+      body is Map && body['reason'] == 'stopped_by_host';
 
   /// Opens one agent's feed. Emits `null` once the server accepted the
   /// stream and again for every chunk received (heartbeats included: proof
