@@ -166,6 +166,9 @@ class _JektViewState extends State<JektView> {
       'info' => context.feed.secondary,
       _ => context.feed.accent,
     };
+    // Nothing proved the sender: the desktop's rule (`unproven`, JektTags),
+    // shown on the closed row too.
+    final unproven = !j.trust.endsWith('-verified') && j.fields['SIG'] != 'expired';
     return CollapsibleLine(
       open: widget.open,
       onToggle: widget.onToggle,
@@ -183,7 +186,11 @@ class _JektViewState extends State<JektView> {
             style: context.feedProse.copyWith(fontSize: 13),
           ),
           _Pill('${jektTierIcons[j.tier] ?? ''} ${j.tier}', color: tierColor),
-          _Pill('${jektDeliveryIcons[j.delivery] ?? ''} ${j.delivery}', color: context.feed.secondary),
+          _Pill(
+            '${jektDeliveryIcons[j.delivery] ?? ''} ${j.delivery}',
+            color: unproven ? context.feed.warningText : context.feed.secondary,
+          ),
+          if (unproven) _Pill(j.trust, color: context.feed.warningText),
         ],
       ),
       body: () => Column(
