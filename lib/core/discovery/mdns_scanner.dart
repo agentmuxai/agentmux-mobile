@@ -69,7 +69,7 @@ class MdnsScanner implements LanScanner {
     } catch (e, stackTrace) {
       // mDNS unavailable (no WiFi, permission denied, or a platform-level
       // socket setup failure) — the scan stream just emits nothing rather
-      // than surfacing an error to the UI (manual entry / QR / UDP
+      // than surfacing an error to the UI (pairing by QR / UDP
       // broadcast are the designed fallbacks — see discovery_provider.dart),
       // but log it so a real regression isn't silently invisible.
       //
@@ -85,7 +85,7 @@ class MdnsScanner implements LanScanner {
       // re-investigated as a mystery next time someone sees it in logcat.
       errorDetail = e.toString();
       AppLogger.log(
-        'mDNS scan failed, discovery falls back to manual/QR/UDP broadcast',
+        'mDNS scan failed, discovery falls back to UDP broadcast or pairing by QR',
         name: 'MdnsScanner',
         error: e,
         stackTrace: stackTrace,

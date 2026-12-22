@@ -16,7 +16,6 @@ import '../tower/tower_screen.dart';
 import '../welcome/welcome.dart';
 import 'channel_terminals.dart';
 import 'host_card.dart';
-import 'manual_add_sheet.dart';
 import 'muxbus_account_bar.dart';
 import 'qr_scan_screen.dart';
 
@@ -86,11 +85,6 @@ class _Computers extends ConsumerWidget {
             icon: const Icon(Icons.qr_code_scanner),
             tooltip: 'Scan QR code',
             onPressed: () => showQrScanScreen(context),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: 'Connect manually',
-            onPressed: () => showManualAddSheet(context),
           ),
           // Demo/Settings/Debug consolidated into one overflow menu rather
           // than more direct IconButtons: 3 direct icons + 1 overflow
@@ -262,12 +256,6 @@ class _EmptyView extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.add, size: 20),
-                      label: const Text('Connect manually'),
-                      onPressed: () => showManualAddSheet(context),
                     ),
                     const SizedBox(height: 10),
                     Text(

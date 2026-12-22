@@ -218,13 +218,6 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   /// or out).
   Future<void> refreshCloud() => _cloud?.refresh() ?? Future.value();
 
-  /// Connect to an instance by address/port/key without discovery (QR or
-  /// manual entry). Throws if the instance cannot be read, for the caller to
-  /// show. The channel is kept until the user removes it.
-  Future<void> addManual(String address, int port, String authKey) async {
-    await _connectDirect(address, port, authKey, EndpointSource.manual);
-  }
-
   // ─── lifecycle ─────────────────────────────────────────────────────────────
 
   Future<void> _start() async {
@@ -549,8 +542,8 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   }
 
   /// The pairing channel [r] is read through: this device's, for a computer
-  /// found on the local network, unless the computer has refused it. A channel
-  /// the person connected by address and key keeps that connection.
+  /// found on the local network, unless the computer has refused it. The dev
+  /// bootstrap's channel keeps its own connection.
   PairedHost? _pairingToReadThrough(ChannelRecord r) {
     if (r.source != EndpointSource.lan) return null;
     final paired = pairedHostFor(

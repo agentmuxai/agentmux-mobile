@@ -3,17 +3,16 @@ import '../discovery/network_environment.dart';
 import 'channel_session.dart';
 import 'cloud_instances.dart';
 
-/// How a channel was found. LAN channels come and go on their own; channels
-/// the user added (QR, manual) or the dev bootstrap are never hidden
-/// automatically. A cloud channel comes from the account's install list
+/// How a channel was found. LAN channels come and go on their own; the dev
+/// bootstrap's channel is never hidden automatically. A cloud channel comes from the account's install list
 /// (`SPEC_FLEET_HOST_TAGS_AND_CLOUD_HOSTS_2026_10_06.md` section 5): it has
 /// no LAN endpoint and no session, and leaves when the list stops naming it.
-enum EndpointSource { lan, manual, dev, cloud }
+enum EndpointSource { lan, dev, cloud }
 
 /// How the phone reaches a channel, for the route badge (spec section 3.3).
 /// Display only: a message always goes by the channel's own endpoint.
 enum ChannelRoute {
-  /// Found on this network (mDNS, UDP, or a QR/manual private address).
+  /// Found on this network (mDNS or UDP), or at a private address.
   lan,
 
   /// Known only from the account's cloud install list.
@@ -22,7 +21,7 @@ enum ChannelRoute {
   /// The same install seen both ways; reached over the LAN.
   lanAndCloud,
 
-  /// A QR or manual entry whose address is not private.
+  /// A dev bootstrap whose address is not private.
   direct,
 }
 
@@ -163,7 +162,7 @@ class ChannelRecord {
   ChannelRoute get route => switch (source) {
         EndpointSource.lan => ChannelRoute.lan,
         EndpointSource.cloud => ChannelRoute.cloud,
-        EndpointSource.manual || EndpointSource.dev =>
+        EndpointSource.dev =>
           isPrivateAddress(address) ? ChannelRoute.lan : ChannelRoute.direct,
       };
 

@@ -75,7 +75,7 @@ abstract class FleetTransport {
   Future<FleetPoll> poll({String? etag});
 
   /// The legacy routes, for an srv that predates the fleet feed, or for a
-  /// full-key (QR/manual) connection, where `/agentmux/discovery` also
+  /// full-key (dev bootstrap) connection, where `/agentmux/discovery` also
   /// reports the other channels on that machine. A paired computer's
   /// transport answers this one with its encrypted agent list.
   Future<LegacyFleetInfo> legacy();

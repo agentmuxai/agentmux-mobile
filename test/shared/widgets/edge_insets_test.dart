@@ -1,7 +1,6 @@
 import 'package:agentmux_mobile/core/auth/auth_provider.dart';
 import 'package:agentmux_mobile/features/demo/demo_agent_detail_screen.dart';
 import 'package:agentmux_mobile/features/demo/demo_fleet_screen.dart';
-import 'package:agentmux_mobile/features/discovery/manual_add_sheet.dart';
 import 'package:agentmux_mobile/features/discovery/muxbus_account_bar.dart';
 import 'package:agentmux_mobile/shared/widgets/edge_insets.dart';
 import 'package:flutter/material.dart';
@@ -116,37 +115,6 @@ void main() {
     expect(tiles, findsWidgets);
     expect(tester.getRect(tiles.first).left, greaterThanOrEqualTo(62 + 12));
     expect(tester.getRect(tiles.first).right, lessThanOrEqualTo(956 - 62 - 12));
-  });
-
-  testWidgets('connect manually: scrolls above a landscape keyboard instead '
-      'of overflowing', (tester) async {
-    tester.view
-      ..physicalSize = const Size(956, 440)
-      ..devicePixelRatio = 1
-      ..viewInsets = const FakeViewPadding(bottom: 208);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      _app(
-        Scaffold(
-          body: Builder(
-            builder:
-                (context) => TextButton(
-                  onPressed: () => showManualAddSheet(context),
-                  child: const Text('open'),
-                ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ManualAddSheet), findsOneWidget);
-    // A RenderFlex overflow is reported as a test exception.
-    expect(tester.takeException(), isNull);
-    // The Connect button can be scrolled into view.
-    await tester.ensureVisible(find.text('Connect'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
   });
 
   Future<double> barHeight(WidgetTester tester, Size size) async {
