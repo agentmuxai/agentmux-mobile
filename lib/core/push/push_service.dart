@@ -112,6 +112,13 @@ class PushController extends Notifier<PushState> {
   /// real settings.
   bool _prefsLoaded = false;
 
+  /// Counts the times what this phone had was forgotten. Work that was started
+  /// before the latest one stops after its next answer.
+  int _forgotten = 0;
+
+  /// Registrations on their way to the service.
+  int _registering = 0;
+
   PushPlatform get _platform => ref.read(pushPlatformProvider);
   PushKeyStore get _keys => ref.read(pushKeyStoreProvider);
   PushApi get _api => ref.read(pushApiProvider);
@@ -136,25 +143,32 @@ class PushController extends Notifier<PushState> {
       await _readControls();
       return;
     }
+    final started = _forgotten;
     try {
       final facts = await _platform.deviceFacts();
+      if (started != _forgotten) return;
       state = state.copyWith(timeZone: facts.timeZone);
       if (!await _keys.isEnabled()) {
         await _takeOver();
         return;
       }
+      if (started != _forgotten) return;
       state = state.copyWith(status: PushStatus.working, clearError: true);
       final token = await _platform.token();
+      if (started != _forgotten) return;
       if (token == null) {
         // The build has no push configuration, or the system gave no token.
         state = state.copyWith(status: PushStatus.notConfigured);
         return;
       }
       await _register(token, facts);
+      if (started != _forgotten) return _dropLateKey();
       _listenForTokens();
       await _readControls();
+      if (started != _forgotten) return;
       state = state.copyWith(status: PushStatus.on);
     } catch (e) {
+      if (started != _forgotten) return;
       debugPrint('push: load failed: $e');
       state = state.copyWith(status: PushStatus.failed, error: _why(e));
     }
@@ -164,8 +178,10 @@ class PushController extends Notifier<PushState> {
   Future<void> enable() async {
     if (!_platform.supported) return;
     state = state.copyWith(status: PushStatus.working, clearError: true);
+    final started = _forgotten;
     try {
       final permission = await _platform.requestPermission();
+      if (started != _forgotten) return;
       if (permission == PushPermission.denied) {
         state = state.copyWith(status: PushStatus.denied);
         return;
@@ -182,14 +198,18 @@ class PushController extends Notifier<PushState> {
       // One left unfinished runs first, so that it cannot remove this registration.
       await _takeOver();
       final facts = await _platform.deviceFacts();
+      if (started != _forgotten) return;
       await _register(token, facts);
+      if (started != _forgotten) return _dropLateKey();
       await _keys.setTakeOverPending(false);
       await _keys.setEnabled(true);
       _listenForTokens();
       state = state.copyWith(timeZone: facts.timeZone);
       await _readControls();
+      if (started != _forgotten) return;
       state = state.copyWith(status: PushStatus.on);
     } catch (e) {
+      if (started != _forgotten) return;
       debugPrint('push: enable failed: $e');
       state = state.copyWith(status: PushStatus.failed, error: _why(e));
     }
@@ -206,6 +226,9 @@ class PushController extends Notifier<PushState> {
       state = state.copyWith(status: PushStatus.failed, error: _why(e));
       return;
     }
+    _forgotten++;
+    // One still on its way can land after the removal above.
+    if (_registering > 0) await _noteTakeOver();
     await _forgetLocally();
     _clearHistory();
     state = state.copyWith(status: PushStatus.off);
@@ -217,17 +240,20 @@ class PushController extends Notifier<PushState> {
   /// sign-in; until then the phone receives only the generic line, which it can
   /// no longer open.
   Future<void> forgetForSignOut() async {
+    _forgotten++;
     _clearHistory();
-    if (!_platform.supported || !await _keys.isEnabled()) return;
+    if (!_platform.supported) return;
+    // One still on its way can land after the removal below.
+    if (_registering > 0) await _noteTakeOver();
+    if (!await _keys.isEnabled()) {
+      state = PushState(status: PushStatus.off, timeZone: state.timeZone);
+      return;
+    }
     try {
       await _api.deleteDevice(await _keys.deviceId()).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('push: could not unregister at sign-out: $e');
-      try {
-        await _keys.setTakeOverPending(true);
-      } catch (e) {
-        debugPrint('push: could not note the take-over: $e');
-      }
+      await _noteTakeOver();
     }
     await _forgetLocally();
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
@@ -237,6 +263,7 @@ class PushController extends Notifier<PushState> {
   /// notes shown go; this phone stays turned on, and [load] registers it again
   /// at the next sign-in.
   void pauseForEndedSignIn() {
+    _forgotten++;
     _clearHistory();
     if (!_platform.supported) return;
     unawaited(_refreshes?.cancel());
@@ -250,16 +277,30 @@ class PushController extends Notifier<PushState> {
   /// phone is taken over from it; this account's notifications stay off. Waits
   /// no more than a few seconds: what is left is done at a later [load].
   Future<void> forgetForAnotherAccount() async {
+    _forgotten++;
     _clearHistory();
     if (!_platform.supported) return;
     try {
-      if (await _keys.isEnabled()) await _keys.setTakeOverPending(true);
+      if (await _keys.isEnabled()) await _noteTakeOver();
     } catch (e) {
       debugPrint('push: could not note the take-over: $e');
     }
     await _forgetLocally();
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
     await _takeOver().timeout(const Duration(seconds: 5), onTimeout: () {});
+  }
+
+  Future<void> _noteTakeOver() async {
+    try {
+      await _keys.setTakeOverPending(true);
+    } catch (e) {
+      debugPrint('push: could not note the take-over: $e');
+    }
+  }
+
+  /// A registration outlived what it was for: the key it made has no use.
+  Future<void> _dropLateKey() async {
+    if (!await _keys.isEnabled()) await _forgetLocally();
   }
 
   Future<void> _takeOver() => _takingOver ??= _runTakeOver().whenComplete(() => _takingOver = null);
@@ -288,6 +329,7 @@ class PushController extends Notifier<PushState> {
 
   /// After the account was deleted: there is nothing to ask the service.
   Future<void> forgetAfterAccountDeletion() async {
+    _forgotten++;
     _clearHistory();
     if (!_platform.supported) return;
     await _forgetLocally();
@@ -314,11 +356,13 @@ class PushController extends Notifier<PushState> {
       return;
     }
     final was = state.prefs;
+    final started = _forgotten;
     state = state.copyWith(prefs: prefs, clearError: true);
     try {
-      state = state.copyWith(prefs: await _api.putPrefs(prefs));
+      final kept = await _api.putPrefs(prefs);
+      if (started == _forgotten) state = state.copyWith(prefs: kept);
     } catch (e) {
-      state = state.copyWith(prefs: was, error: _why(e));
+      if (started == _forgotten) state = state.copyWith(prefs: was, error: _why(e));
     }
   }
 
@@ -348,6 +392,15 @@ class PushController extends Notifier<PushState> {
   }
 
   Future<void> _register(PushToken token, PushDeviceFacts facts) async {
+    _registering++;
+    try {
+      await _sendRegistration(token, facts);
+    } finally {
+      _registering--;
+    }
+  }
+
+  Future<void> _sendRegistration(PushToken token, PushDeviceFacts facts) async {
     final identity = await _keys.identity();
     await _api.registerDevice(
       PushRegistration(
@@ -378,10 +431,12 @@ class PushController extends Notifier<PushState> {
   }
 
   Future<void> _readControls() async {
+    final started = _forgotten;
     await _readPrefs();
     try {
       final devices = await _api.listDevices();
       final id = await _keys.deviceId();
+      if (started != _forgotten) return;
       final mine = devices.where((d) => d.deviceId == id);
       state = state.copyWith(deviceEnabled: mine.isEmpty ? true : mine.first.enabled);
     } catch (e) {
@@ -392,8 +447,11 @@ class PushController extends Notifier<PushState> {
 
   /// Reads the account's preferences; [_prefsLoaded] says whether it worked.
   Future<void> _readPrefs() async {
+    final started = _forgotten;
     try {
-      state = state.copyWith(prefs: await _api.getPrefs());
+      final prefs = await _api.getPrefs();
+      if (started != _forgotten) return;
+      state = state.copyWith(prefs: prefs);
       _prefsLoaded = true;
     } catch (e) {
       debugPrint('push: reading the preferences failed: $e');

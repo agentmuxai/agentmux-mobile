@@ -60,6 +60,8 @@ class FakePushApi implements PushApi {
   Object? failRegisterWith;
   Object? failGetPrefsWith;
   Completer<void>? holdDelete;
+  Completer<void>? holdRegister;
+  Completer<void>? holdGetPrefs;
 
   void _maybeFail() {
     final e = failWith;
@@ -71,6 +73,7 @@ class FakePushApi implements PushApi {
     log.add('register');
     final e = failRegisterWith;
     if (e != null) throw e;
+    await holdRegister?.future;
     registrations.add(registration);
   }
 
@@ -98,6 +101,7 @@ class FakePushApi implements PushApi {
     log.add('get-prefs');
     final e = failGetPrefsWith;
     if (e != null) throw e;
+    await holdGetPrefs?.future;
     return prefs;
   }
 

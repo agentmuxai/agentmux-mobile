@@ -371,6 +371,61 @@ void main() {
     });
   });
 
+  group('signing out while something is still on its way', () {
+    /// Turned on, then started again with the answer to [hold] outstanding.
+    Future<(Rig, Completer<void>, Future<void>)> loading({
+      required bool register,
+    }) async {
+      final r = Rig();
+      await r.push.enable();
+      final held = Completer<void>();
+      if (register) {
+        r.api.holdRegister = held;
+      } else {
+        r.api.holdGetPrefs = held;
+      }
+      r.start();
+      final load = r.push.load();
+      await pumpEventQueue();
+      return (r, held, load);
+    }
+
+    test('settings read late do not turn the switch on again', () async {
+      final (r, held, load) = await loading(register: false);
+      r.api.prefs = const PushPrefs(mutedAgents: ['theirs']);
+      await r.push.forgetForSignOut();
+      held.complete();
+      await load;
+      expect(r.state.status, PushStatus.off);
+      expect(r.state.prefs.mutedAgents, isEmpty);
+    });
+
+    test('a registration that lands late is removed after the next sign-in', () async {
+      final (r, held, load) = await loading(register: true);
+      await r.push.forgetForSignOut();
+      held.complete();
+      await load;
+      expect(r.state.status, PushStatus.off);
+      expect(r.store.values['push.take_over'], '1');
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.store.values['push.key'], isNull);
+    });
+
+    test('turning on does not finish after a sign-out', () async {
+      final r = Rig();
+      final held = r.api.holdRegister = Completer<void>();
+      final enable = r.push.enable();
+      await pumpEventQueue();
+      await r.push.forgetForSignOut();
+      held.complete();
+      await enable;
+      expect(r.state.status, PushStatus.off);
+      expect(r.store.values['push.enabled'], isNull);
+      expect(r.store.values['push.take_over'], '1');
+      expect(r.store.values['push.key'], isNull);
+    });
+  });
+
   group('another account on a phone left turned on', () {
     Future<Rig> turnedOn() async {
       final r = Rig();
