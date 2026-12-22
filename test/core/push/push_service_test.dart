@@ -316,6 +316,45 @@ void main() {
       expect(r.state.status, PushStatus.off);
     });
 
+    test('a removal that sign-out could not make is made after the next sign-in', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.failWith = offline();
+      await r.push.forgetForSignOut();
+      expect(r.store.values['push.take_over'], '1');
+
+      r.api.failWith = null;
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, ['register', startsWith('delete-device ')]);
+      expect(r.store.values['push.take_over'], isNull);
+      expect(r.store.values['push.key'], isNull);
+      expect(r.state.status, PushStatus.off);
+    });
+
+    testWidgets('a removal that sign-out stopped waiting for is made again', (tester) async {
+      final r = Rig();
+      await r.push.enable();
+      r.api.holdDelete = Completer<void>();
+      var done = false;
+      unawaited(r.push.forgetForSignOut().then((_) => done = true));
+      await tester.pump(const Duration(seconds: 6));
+      expect(done, isTrue);
+      expect(r.store.values['push.take_over'], '1');
+    });
+
+    test('a sign-out the service heard leaves nothing to do', () async {
+      final r = Rig();
+      await r.push.enable();
+      await r.push.forgetForSignOut();
+      expect(r.store.values['push.take_over'], isNull);
+      r.api.log.clear();
+      r.start();
+      await r.push.load();
+      expect(r.api.log, isEmpty);
+    });
+
     test('sign-out of a phone that never had notifications asks nothing', () async {
       final r = Rig();
       await r.push.forgetForSignOut();

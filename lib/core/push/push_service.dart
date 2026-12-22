@@ -212,9 +212,10 @@ class PushController extends Notifier<PushState> {
   }
 
   /// At sign-out: asks the service to forget this phone, as long as that takes
-  /// no more than a few seconds, then drops the key whatever the answer. A phone
-  /// that could not be reached keeps receiving only the generic line, which it
-  /// can no longer open.
+  /// no more than a few seconds, then drops the key whatever the answer. When
+  /// the service did not answer, the removal is made at a later [load] with a
+  /// sign-in; until then the phone receives only the generic line, which it can
+  /// no longer open.
   Future<void> forgetForSignOut() async {
     _clearHistory();
     if (!_platform.supported || !await _keys.isEnabled()) return;
@@ -222,6 +223,11 @@ class PushController extends Notifier<PushState> {
       await _api.deleteDevice(await _keys.deviceId()).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('push: could not unregister at sign-out: $e');
+      try {
+        await _keys.setTakeOverPending(true);
+      } catch (e) {
+        debugPrint('push: could not note the take-over: $e');
+      }
     }
     await _forgetLocally();
     state = PushState(status: PushStatus.off, timeZone: state.timeZone);
@@ -260,7 +266,8 @@ class PushController extends Notifier<PushState> {
 
   /// The service gives a push token to one account, so registering it ends
   /// another account's registration, and removing that again leaves the phone
-  /// to nobody. Stays pending until both are done. Never throws.
+  /// to nobody. Also finishes a removal that a sign-out could not make. Stays
+  /// pending until both are done. Never throws.
   Future<void> _runTakeOver() async {
     try {
       if (!await _keys.isTakeOverPending()) return;
