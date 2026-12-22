@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import 'package:flutter/foundation.dart';
 
 import '../../core/logging/app_logger.dart';
@@ -30,8 +31,11 @@ enum SendFailure {
   /// A refusal from the computer ([SentMessage.refusal]).
   refused,
 
-  /// No answer: the computer is off, asleep or out of reach.
+  /// No connection: the computer is off, asleep or out of reach.
   unreachable,
+
+  /// The message left, and no answer came back: it may have arrived.
+  noAnswer,
 
   /// The computer no longer knows this device.
   unpaired,
@@ -64,6 +68,7 @@ class SendController extends ChangeNotifier {
     required this.agent,
     required this.keys,
     this.onUnauthorized,
+    this.whereNow,
     this.takenFor = const Duration(seconds: 30),
     this.inFlightWait = const Duration(seconds: 1),
     Random? random,
@@ -76,6 +81,9 @@ class SendController extends ChangeNotifier {
 
   /// The computer refused this device's token.
   final VoidCallback? onUnauthorized;
+
+  /// Where the computer is now, asked for each request; [pairing] when null.
+  final PairingMatch Function()? whereNow;
   final Random _random;
 
   /// How long a message the computer took stays as "Sending…" if the feed
@@ -123,9 +131,10 @@ class SendController extends ChangeNotifier {
 
   ViewerClient _client() {
     final paired = pairing.paired;
+    final at = whereNow?.call() ?? pairing;
     return clientFor(
-      host: pairing.host,
-      port: pairing.port,
+      host: at.host,
+      port: at.port,
       fingerprint: paired.fingerprint,
       token: paired.token,
     );
@@ -170,7 +179,8 @@ class SendController extends ChangeNotifier {
   void shown(bool Function(String id) inFeed) {
     final before = _messages.length;
     _messages.removeWhere((m) {
-      if (m.state == SentState.failed || !inFeed(m.id)) return false;
+      // One that looked failed here, its answer lost, is in the feed too.
+      if (!inFeed(m.id)) return false;
       _timers.remove(m.id)?.cancel();
       return true;
     });
@@ -216,8 +226,14 @@ class SendController extends ChangeNotifier {
       onUnauthorized?.call();
     } on DeviceKeyException {
       _fail(sent, SendFailure.key);
+    } on DioException catch (e) {
+      // Without a connection nothing was sent. Any other lost answer may
+      // have been lost after the message arrived.
+      final neverSent = e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout;
+      _fail(sent, neverSent ? SendFailure.unreachable : SendFailure.noAnswer);
     } on Object {
-      _fail(sent, SendFailure.unreachable);
+      _fail(sent, SendFailure.noAnswer);
     } finally {
       client.close();
     }
@@ -281,6 +297,7 @@ String newMessageId(Random random) {
 /// What to tell the person under a message that did not go.
 String sendFailureText(SentMessage sent) => switch (sent.failure) {
       SendFailure.unreachable => "Didn't send: can't reach the computer.",
+      SendFailure.noAnswer => 'No answer from the computer: it may have arrived.',
       SendFailure.unpaired => "Didn't send: this device was unpaired on the computer.",
       SendFailure.key => "Didn't send: this device's key is gone. Pair again to send.",
       SendFailure.refused => switch (sent.refusal?.kind) {

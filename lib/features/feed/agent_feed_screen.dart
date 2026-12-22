@@ -11,6 +11,7 @@ import '../../core/fleet/fleet_store.dart';
 import '../../core/viewer/device_key_store.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
+import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/pairing_service.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../core/viewer/feed_events.dart';
@@ -94,9 +95,12 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
   /// Sends this agent messages; null while the pairing is refused.
   SendController? _send;
 
+  late final Map<String, String> _drafts;
+
   @override
   void initState() {
     super.initState();
+    _drafts = ref.read(feedDraftsProvider);
     _lifecycle = AppLifecycleListener(
       onPause: () => _feed?.pause(),
       onResume: () => _feed?.resume(),
@@ -118,24 +122,18 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
     final paired = _pairing.paired;
     // Already refused by the computer: say so without asking again.
     if (paired.invalid) return;
-    final client = ref.read(viewerClientFactoryProvider)(
-      host: _pairing.host,
-      port: _pairing.port,
-      fingerprint: paired.fingerprint,
-      token: paired.token,
-    );
     final feed = FeedController(
       source: ({lastEventId}) =>
-          client.feed(widget.agent.name, lastEventId: lastEventId),
+          _clientNow().feed(widget.agent.name, lastEventId: lastEventId),
       onUnauthorized: () => unawaited(
         ref.read(pairedHostsProvider.notifier).markInvalid(paired.id),
       ),
     )..addListener(_onFeed);
-    _client = client;
     _feed = feed;
     _send = SendController(
       clientFor: ref.read(viewerClientFactoryProvider),
       pairing: _pairing,
+      whereNow: _whereNow,
       agent: widget.agent.name,
       keys: ref.read(deviceKeyStoreProvider),
       onUnauthorized: () => unawaited(
@@ -147,7 +145,46 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
     feed.start();
   }
 
+  /// The computer may have moved since the screen opened.
+  PairingMatch _whereNow() =>
+      atSavedAddress(_pairing, ref.read(pairedHostsProvider));
+
+  /// The client for where the computer is now.
+  ViewerClient _clientNow() {
+    final at = _whereNow();
+    var client = _client;
+    if (client == null || client.host != at.host || client.port != at.port) {
+      client?.close();
+      client = ref.read(viewerClientFactoryProvider)(
+        host: at.host,
+        port: at.port,
+        fingerprint: at.paired.fingerprint,
+        token: at.paired.token,
+      );
+      _client = client;
+    }
+    return client;
+  }
+
+  String _draftKey(PairedHost paired) => '${paired.id}/${widget.agent.name}';
+
+  /// The controller going away holds the failed messages: their text goes back
+  /// to the box, before what was typed since.
+  void _keepFailed(SendController send) {
+    final failed = [
+      for (final m in send.messages)
+        if (m.state == SentState.failed) m.text,
+    ];
+    if (failed.isEmpty) return;
+    final typed = _drafts.remove(_draftKey(send.pairing.paired));
+    _drafts[_draftKey(_pairing.paired)] = [
+      ...failed,
+      if (typed != null && typed.isNotEmpty) typed,
+    ].join('\n');
+  }
+
   void _disconnect() {
+    if (_send case final send?) _keepFailed(send);
     _send?.dispose();
     _send = null;
     _feed
@@ -368,8 +405,10 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
           Expanded(child: _body(connection, feed?.transcript)),
           if (_send != null && !_pairing.paired.invalid)
             SendPanel(
+              // A new controller's box reads the draft again.
+              key: ObjectKey(_send),
               controller: _send!,
-              draftKey: '${_pairing.paired.id}/${widget.agent.name}',
+              draftKey: _draftKey(_pairing.paired),
               canSend: connection == FeedConnection.live,
               agentWorking: parseAgentState(feed?.status?.state) == AgentState.working,
               onSent: _jumpToLatest,

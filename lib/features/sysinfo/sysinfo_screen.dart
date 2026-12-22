@@ -9,6 +9,7 @@ import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
 import '../../core/viewer/pairing_service.dart';
 import '../../core/viewer/sysinfo_events.dart';
+import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
@@ -86,9 +87,11 @@ class _SysinfoScreenState extends ConsumerState<SysinfoScreen> {
       setState(() => _connection = SysinfoConnection.unpaired);
       return;
     }
+    // The computer may have moved since the screen opened.
+    final at = atSavedAddress(widget.pairing, ref.read(pairedHostsProvider));
     final client = ref.read(viewerClientFactoryProvider)(
-      host: widget.pairing.host,
-      port: widget.pairing.port,
+      host: at.host,
+      port: at.port,
       fingerprint: paired.fingerprint,
       token: paired.token,
     );

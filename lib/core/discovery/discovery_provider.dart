@@ -798,6 +798,8 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   /// cryptographic one (see `docs/specs/REMOTE_TERMINALS_AND_CONVERSATION_HISTORY.md`).
   @visibleForTesting
   static bool isSameInstance(LanInstance a, LanInstance b) => sameChannel(
+        installIdA: a.installId,
+        installIdB: b.installId,
         hostnameA: a.hostname,
         channelA: a.channel,
         addressA: a.address,
