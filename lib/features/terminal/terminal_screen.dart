@@ -8,6 +8,7 @@ import 'package:xterm/xterm.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
 import '../../core/viewer/pairing_service.dart';
+import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
@@ -65,22 +66,33 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
   void _connect() {
     final paired = widget.pairing.paired;
     if (paired.invalid) return;
-    final client = ref.read(viewerClientFactoryProvider)(
-      host: widget.pairing.host,
-      port: widget.pairing.port,
-      fingerprint: paired.fingerprint,
-      token: paired.token,
-    );
     final controller = TerminalFeedController(
-      source: ({lastEventId}) =>
-          client.terminalFeed(widget.blockId, lastEventId: lastEventId),
+      source: ({lastEventId}) => _clientNow()
+          .terminalFeed(widget.blockId, lastEventId: lastEventId),
       onUnauthorized: () => unawaited(
         ref.read(pairedHostsProvider.notifier).markInvalid(paired.id),
       ),
     )..addListener(_onChange);
-    _client = client;
     _controller = controller;
     controller.start();
+  }
+
+  /// The client for where the computer is now: it may have moved since the
+  /// screen opened.
+  ViewerClient _clientNow() {
+    final at = atSavedAddress(widget.pairing, ref.read(pairedHostsProvider));
+    var client = _client;
+    if (client == null || client.host != at.host || client.port != at.port) {
+      client?.close();
+      client = ref.read(viewerClientFactoryProvider)(
+        host: at.host,
+        port: at.port,
+        fingerprint: at.paired.fingerprint,
+        token: at.paired.token,
+      );
+      _client = client;
+    }
+    return client;
   }
 
   void _onChange() {

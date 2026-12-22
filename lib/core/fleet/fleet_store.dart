@@ -248,7 +248,12 @@ bool sameChannel({
   required String? channelB,
   required String addressB,
   required int portB,
+  String? installIdA,
+  String? installIdB,
 }) {
+  // Two known install ids settle it: two computers may share a name and a
+  // channel.
+  if (installIdA != null && installIdB != null) return installIdA == installIdB;
   if (hostnameA.isNotEmpty &&
       hostnameA.toLowerCase() == hostnameB.toLowerCase()) {
     if (channelA != null && channelB != null) return channelA == channelB;
@@ -274,6 +279,8 @@ class FleetStore {
       // LAN channel, and only by install id (spec section 5).
       if (r.source == EndpointSource.cloud) continue;
       if (sameChannel(
+        installIdA: r.installId,
+        installIdB: s.installId,
         hostnameA: r.hostname,
         channelA: r.channel,
         addressA: r.address,

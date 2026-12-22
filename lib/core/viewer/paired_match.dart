@@ -116,3 +116,15 @@ List<HostNode> applyPairings(List<HostNode> hosts, List<PairedHost> paired) {
     for (final h in hosts) h.withChannels(h.channels.map(pair).toList()),
   ];
 }
+
+/// Where [opened]'s computer is now, for a screen that stays open: the address
+/// saved since it opened, when discovery has found the computer somewhere
+/// else, and otherwise the one it was opened with.
+PairingMatch atSavedAddress(PairingMatch opened, List<PairedHost> saved) {
+  for (final h in saved) {
+    if (h.id != opened.paired.id) continue;
+    if (h.host == opened.paired.host && h.port == opened.paired.port) break;
+    return PairingMatch(paired: opened.paired, host: h.host, port: h.port);
+  }
+  return opened;
+}
