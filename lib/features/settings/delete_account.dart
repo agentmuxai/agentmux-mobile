@@ -8,9 +8,11 @@ import '../../shared/theme/app_theme.dart';
 
 const deleteAccountTitle = 'Delete your account?';
 const deleteAccountBody =
-    'This deletes your AgentMux Cloud account and everything stored in it: '
-    'your cloud agents, keys and message history. Your computers keep working '
+    'This deletes your AgentMux Cloud account: your sign-in, your list of '
+    'agents, your keys and your message history. Your computers keep working '
     'on their own, and signing in again later starts a new, empty account.\n\n'
+    'It may not remove everything else you set up in AgentMux Cloud. To have '
+    'that deleted too, email privacy@agentmux.ai before you delete.\n\n'
     'If you signed in with Apple, also remove AgentMux in your iPhone Settings: '
     'your name, Sign-In & Security, Sign in with Apple. Apple keeps that '
     'connection until you do.\n\n'
