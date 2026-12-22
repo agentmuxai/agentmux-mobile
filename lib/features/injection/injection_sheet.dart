@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auth/auth_provider.dart';
 import '../../core/models/injection.dart';
 import '../../shared/theme/app_theme.dart';
 import 'injection_provider.dart';
@@ -16,7 +17,11 @@ class InjectionSheet extends ConsumerStatefulWidget {
 class _InjectionSheetState extends ConsumerState<InjectionSheet> {
   // A sheet opened while a send is on its way shows what is being sent.
   late final _controller = TextEditingController(
-    text: ref.read(injectionProvider(widget.targetAgent)).message,
+    text: ref
+        .read(injectionProvider(
+          (session: ref.read(sessionProvider), targetAgent: widget.targetAgent),
+        ))
+        .message,
   );
   static const _priorities = ['normal', 'urgent'];
   static const _priorityLabels = {'normal': 'Normal', 'urgent': 'Urgent'};
@@ -29,11 +34,14 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(injectionProvider(widget.targetAgent));
-    final notifier = ref.read(injectionProvider(widget.targetAgent).notifier);
+    final draft = injectionProvider(
+      (session: ref.watch(sessionProvider), targetAgent: widget.targetAgent),
+    );
+    final state = ref.watch(draft);
+    final notifier = ref.read(draft.notifier);
 
     // Close sheet on successful send.
-    ref.listen(injectionProvider(widget.targetAgent), (prev, next) {
+    ref.listen(draft, (prev, next) {
       final sent = next.sent;
       if (sent != null && sent != prev?.sent) {
         final messenger = ScaffoldMessenger.of(context);

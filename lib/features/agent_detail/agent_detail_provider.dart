@@ -4,30 +4,34 @@ import '../../core/api/api_provider.dart';
 import '../../core/api/muxbus_socket.dart';
 import '../../core/models/message.dart';
 
+/// One agent as one sign-in sees it (`session` is `sessionProvider`).
+typedef AgentDetailKey = ({int session, String agentId});
+
 class AgentDetailNotifier
-    extends FamilyAsyncNotifier<List<Message>, String> {
+    extends FamilyAsyncNotifier<List<Message>, AgentDetailKey> {
   @override
-  Future<List<Message>> build(String agentId) async {
+  Future<List<Message>> build(AgentDetailKey key) async {
     final socket = ref.watch(muxbusSocketProvider);
     final sub = socket.events.listen((event) {
-      if (event.type == MuxbusEventType.injectAvailable) refresh(agentId);
+      if (event.type == MuxbusEventType.injectAvailable) refresh();
     });
     ref.onDispose(sub.cancel);
 
-    return _fetch(agentId);
+    return _fetch();
   }
 
   // A read-only view: leaves the agent's unread messages unread.
-  Future<List<Message>> _fetch(String agentId) =>
-      ref.read(muxbusClientProvider).getMessages(agentId, unreadOnly: false);
+  Future<List<Message>> _fetch() => ref
+      .read(muxbusClientProvider)
+      .getMessages(arg.agentId, unreadOnly: false);
 
-  Future<void> refresh(String agentId) async {
+  Future<void> refresh() async {
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => _fetch(agentId));
+    state = await AsyncValue.guard(_fetch);
   }
 }
 
-final agentDetailProvider =
-    AsyncNotifierProviderFamily<AgentDetailNotifier, List<Message>, String>(
+final agentDetailProvider = AsyncNotifierProviderFamily<AgentDetailNotifier,
+    List<Message>, AgentDetailKey>(
   AgentDetailNotifier.new,
 );

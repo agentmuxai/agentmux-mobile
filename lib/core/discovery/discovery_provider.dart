@@ -188,6 +188,8 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   @override
   DiscoveryState build() {
     ref.onDispose(_dispose);
+    // The computers in the cloud list are one person's.
+    ref.listen(sessionProvider, (_, __) => _forgetCloud());
     // Pairing or unpairing changes what the host cards show.
     ref.listen(pairedHostsProvider, (_, __) {
       _matchSessionsToPairings();
@@ -460,6 +462,17 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     );
     _cloud = source;
     source.start();
+  }
+
+  /// Another sign-in: what the last one listed goes, a read still on its way
+  /// is ignored, and the list is read again.
+  void _forgetCloud() {
+    _cloud?.stop();
+    _cloud = null;
+    _store = _store.clearCloud();
+    _cloudStatus = CloudListStatus.pending;
+    _startCloud();
+    _scheduleEmit();
   }
 
   void _onCloud(CloudUpdate u) {

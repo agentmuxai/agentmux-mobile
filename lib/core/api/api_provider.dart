@@ -7,7 +7,10 @@ import 'muxbus_socket.dart';
 
 /// The last call AgentMux Cloud refused for lack of free allowance, for the app
 /// to tell the person once; the app sets it back to null when it has.
-final cloudRefusalProvider = StateProvider<CloudRefusal?>((ref) => null);
+final cloudRefusalProvider = StateProvider<CloudRefusal?>((ref) {
+  ref.watch(sessionProvider);
+  return null;
+});
 
 final muxbusClientProvider = Provider<MuxbusClient>((ref) {
   return MuxbusClient(
@@ -18,6 +21,8 @@ final muxbusClientProvider = Provider<MuxbusClient>((ref) {
 });
 
 final muxbusSocketProvider = Provider<MuxbusSocket>((ref) {
+  // A connection is one person's: each sign-in opens its own.
+  ref.watch(sessionProvider);
   final socket = MuxbusSocket(ref.watch(authRepositoryProvider));
   socket.init();
   ref.onDispose(socket.dispose);

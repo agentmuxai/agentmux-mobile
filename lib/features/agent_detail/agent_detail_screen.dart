@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auth/auth_provider.dart';
 import '../../core/models/message.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
@@ -14,7 +15,10 @@ class AgentDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final messagesAsync = ref.watch(agentDetailProvider(agentId));
+    final detail = agentDetailProvider(
+      (session: ref.watch(sessionProvider), agentId: agentId),
+    );
+    final messagesAsync = ref.watch(detail);
 
     return Scaffold(
       appBar: AppBarInset(child: AppBar(
@@ -23,7 +27,7 @@ class AgentDetailScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () =>
-                ref.read(agentDetailProvider(agentId).notifier).refresh(agentId),
+                ref.read(detail.notifier).refresh(),
           ),
         ],
       )),

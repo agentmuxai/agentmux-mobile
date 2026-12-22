@@ -39,10 +39,14 @@ class InjectionState {
       );
 }
 
+/// The message to one agent as one sign-in writes it (`session` is
+/// `sessionProvider`).
+typedef InjectionKey = ({int session, String targetAgent});
+
 /// One send sheet's state. It goes when the sheet closes, so the next one
 /// starts empty.
 class InjectionNotifier
-    extends AutoDisposeFamilyNotifier<InjectionState, String> {
+    extends AutoDisposeFamilyNotifier<InjectionState, InjectionKey> {
   /// The key of the message being tried, and the text and priority it is for.
   String? _key;
   (String, String)? _keyFor;
@@ -60,7 +64,7 @@ class InjectionNotifier
   }
 
   @override
-  InjectionState build(String targetAgent) => const InjectionState();
+  InjectionState build(InjectionKey key) => const InjectionState();
 
   void setMessage(String v) => state = state.copyWith(message: v);
   void setPriority(String v) => state = state.copyWith(priority: v);
@@ -80,7 +84,7 @@ class InjectionNotifier
 
       final priority = state.priority;
       final injection = await ref.read(muxbusClientProvider).postInjection(
-            targetAgent: arg,
+            targetAgent: arg.targetAgent,
             message: msg,
             priority: priority,
             sourceAgentId: sourceId,
@@ -107,4 +111,6 @@ class InjectionNotifier
 }
 
 final injectionProvider = NotifierProvider.autoDispose
-    .family<InjectionNotifier, InjectionState, String>(InjectionNotifier.new);
+    .family<InjectionNotifier, InjectionState, InjectionKey>(
+  InjectionNotifier.new,
+);
