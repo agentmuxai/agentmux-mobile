@@ -40,6 +40,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
     try {
       return await _channel.invokeMethod<T>(method, args);
     } on PlatformException catch (e) {
+      if (e.code == 'no_key') throw const DeviceKeyNotFound();
       throw DeviceKeyException(e.message ?? e.code);
     } on MissingPluginException {
       throw const DeviceKeyException('no key store on this device');

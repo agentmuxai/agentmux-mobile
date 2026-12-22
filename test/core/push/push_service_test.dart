@@ -19,7 +19,8 @@ class Rig {
   /// The app started again on the same phone: what is stored stays, what was
   /// in memory is gone.
   void start() {
-    container = ProviderContainer(overrides: [
+    _running?.dispose();
+    container = _running = ProviderContainer(overrides: [
       pushPlatformProvider.overrideWithValue(platform),
       pushApiProvider.overrideWithValue(api),
       secureStoreProvider.overrideWithValue(store),
@@ -32,6 +33,7 @@ class Rig {
   final store = InMemorySecureStore();
   final keys = FakeDeviceKeyStore();
   late ProviderContainer container;
+  ProviderContainer? _running;
 
   PushController get push => container.read(pushControllerProvider.notifier);
   PushState get state => container.read(pushControllerProvider);
@@ -79,6 +81,45 @@ void main() {
       await r.push.enable();
       r.keys.keys.clear();
       // Something in the way of the same bytes being made again.
+      await r.keys.create('another');
+      r.start();
+      await r.push.load();
+      r.start();
+      await r.push.load();
+      expect(signPub(r, 1), isNot(signPub(r, 0)));
+      expect(signPub(r, 2), signPub(r, 1));
+    });
+
+    test('a key that cannot be used now is kept, and the same half sent', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.keys.signFailure = const DeviceKeyException('the phone is locked');
+      r.start();
+      await r.push.load();
+      r.platform.refreshes.add(const PushToken(platform: 'ios', token: 'bb22', apnsEnv: 'sandbox'));
+      await pumpEventQueue();
+      expect(r.api.registrations, hasLength(3));
+      expect(signPub(r, 1), signPub(r, 0));
+      expect(signPub(r, 2), signPub(r, 0));
+    });
+
+    test('nothing kept and a key that cannot be used registers nothing', () async {
+      final r = Rig();
+      await r.push.enable();
+      final made = r.keys.keys['push-reply'];
+      r.store.values.remove('push.reply_pub');
+      r.keys.signFailure = const DeviceKeyException('the phone is locked');
+      r.start();
+      await r.push.load();
+      expect(r.api.registrations, hasLength(1));
+      expect(r.keys.keys['push-reply'], made);
+      expect(r.state.status, PushStatus.failed);
+    });
+
+    test('a key with no kept half is replaced once', () async {
+      final r = Rig();
+      await r.push.enable();
+      r.store.values.remove('push.reply_pub');
       await r.keys.create('another');
       r.start();
       await r.push.load();

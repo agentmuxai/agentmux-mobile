@@ -224,10 +224,12 @@ final class DeviceKeys {
     var q = query(alias)
     q[kSecReturnRef as String] = true
     var item: CFTypeRef?
-    guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
-      let found = item
-    else {
-      result(FlutterError(code: "key_store", message: "no key", details: nil))
+    let status = SecItemCopyMatching(q as CFDictionary, &item)
+    guard status == errSecSuccess, let found = item else {
+      // "no_key" only when it is certain there is none: the app makes a new
+      // key for it. A locked phone can't say.
+      let none = status == errSecItemNotFound && UIApplication.shared.isProtectedDataAvailable
+      result(FlutterError(code: none ? "no_key" : "key_store", message: "no key", details: nil))
       return
     }
     let key = found as! SecKey

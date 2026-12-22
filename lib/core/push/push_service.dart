@@ -362,6 +362,9 @@ final pushControllerProvider = NotifierProvider<PushController, PushState>(PushC
 
 // ── The reply-signing key ────────────────────────────────────────────────────
 
+/// What the key store said about the reply key.
+enum _Key { here, none, unknown }
+
 /// The phone's signing key for notifications, in the platform key store (the
 /// same one that holds the paired-computer keys). No reply is signed with it in
 /// this version; the service keeps its public half.
@@ -378,15 +381,24 @@ class PushSigningKey {
 
   Future<Uint8List>? _reading;
 
-  /// The public point of this phone's reply key. A key is made only when there
-  /// is none: nothing kept yet, or the key store no longer holds the private
-  /// half (secure storage can be restored to a phone that does not have it).
+  /// The public point of this phone's reply key. A new key is made only when
+  /// the key store says it holds none, or when it holds one whose public half
+  /// was never kept. A phone that is locked, or any other failure, changes
+  /// nothing: the kept half is sent, and with none to send this throws.
   Future<Uint8List> publicKey() =>
       _reading ??= _keptOrNew().whenComplete(() => _reading = null);
 
   Future<Uint8List> _keptOrNew() async {
-    final held = _point(await _saved.read(_publicName));
-    if (held != null && await _canSign()) return held;
+    // The key store is asked first: once it has signed, the phone is unlocked,
+    // so an empty answer from secure storage can be believed.
+    final key = await _ask();
+    if (key != _Key.none) {
+      final held = _point(await _saved.read(_publicName));
+      if (held != null) return held;
+      if (key == _Key.unknown) {
+        throw const DeviceKeyException('the reply key cannot be read now');
+      }
+    }
     // Forgotten first, so a failure below never leaves the old public half
     // beside a new key.
     await _saved.delete(_publicName);
@@ -395,14 +407,16 @@ class PushSigningKey {
     return made;
   }
 
-  /// Whether the key store still has the private half. What is signed is not a
-  /// reply and the signature is dropped.
-  Future<bool> _canSign() async {
+  /// Whether the key store has the private half. What is signed is not a reply
+  /// and the signature is dropped.
+  Future<_Key> _ask() async {
     try {
       await _keys.sign(alias, Uint8List.fromList(utf8.encode('amx-key-check')));
-      return true;
-    } on DeviceKeyException {
-      return false;
+      return _Key.here;
+    } on DeviceKeyNotFound {
+      return _Key.none;
+    } catch (_) {
+      return _Key.unknown;
     }
   }
 

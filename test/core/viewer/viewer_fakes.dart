@@ -129,6 +129,9 @@ class FakeDeviceKeyStore implements DeviceKeyStore {
   final deleted = <String>[];
   var failCreate = false;
 
+  /// When set, what every signature fails with (a locked phone, say).
+  DeviceKeyException? signFailure;
+
   @override
   Future<Uint8List> create(String alias) async {
     if (failCreate) throw const DeviceKeyException('no key store');
@@ -139,7 +142,9 @@ class FakeDeviceKeyStore implements DeviceKeyStore {
 
   @override
   Future<Uint8List> sign(String alias, Uint8List data) async {
-    if (!keys.containsKey(alias)) throw const DeviceKeyException('no such key');
+    final failure = signFailure;
+    if (failure != null) throw failure;
+    if (!keys.containsKey(alias)) throw const DeviceKeyNotFound();
     return data;
   }
 
