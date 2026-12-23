@@ -16,6 +16,12 @@ class PushToken {
   final String? apnsEnv;
 }
 
+/// No token now (no connection, or the push service has not answered). A
+/// build with no push configuration has none at all instead.
+class PushNoToken implements Exception {
+  const PushNoToken();
+}
+
 /// What the operating system says about showing notifications.
 enum PushPermission { granted, denied, notAsked, unavailable }
 
@@ -43,7 +49,8 @@ abstract class PushPlatform {
   Future<PushPermission> permissionNow();
 
   /// The token, waiting a short while for the system to make one. Null when
-  /// there is none (the build has no push configuration, or the system said no).
+  /// this build has no push configuration; throws [PushNoToken] when there is
+  /// none to be had just now.
   Future<PushToken?> token();
 
   /// A new token, after the system replaced the old one.
@@ -61,20 +68,23 @@ abstract class PushPlatform {
 /// The real thing, through the app's own channel (`PushChannel.kt` and
 /// `PushBridge` in `AppDelegate.swift`).
 class MethodChannelPushPlatform implements PushPlatform {
-  MethodChannelPushPlatform([MethodChannel? channel])
-      : _channel = channel ?? const MethodChannel(channelName) {
+  /// [supported] is for tests, which run on neither kind of phone.
+  MethodChannelPushPlatform([MethodChannel? channel, bool? supported])
+      : _channel = channel ?? const MethodChannel(channelName),
+        _supported = supported {
     _channel.setMethodCallHandler(_onCall);
   }
 
   static const channelName = 'com.agentmux.agentmux_mobile/push';
 
   final MethodChannel _channel;
+  final bool? _supported;
   final _refreshes = StreamController<PushToken>.broadcast();
   final _opens = StreamController<void>.broadcast();
   PushToken? _latest;
 
   @override
-  bool get supported => Platform.isAndroid || Platform.isIOS;
+  bool get supported => _supported ?? (Platform.isAndroid || Platform.isIOS);
 
   PushToken _make(String token) => PushToken(
         platform: Platform.isIOS ? 'ios' : 'android',
@@ -141,15 +151,16 @@ class MethodChannelPushPlatform implements PushPlatform {
     } on MissingPluginException {
       return null;
     } on PlatformException catch (e) {
-      // Android: the build has no Firebase configuration. Nothing to register.
       debugPrint('push: no token (${e.code})');
+      if (e.code == 'no_token') throw const PushNoToken();
+      // Android: the build has no Firebase configuration. Nothing to register.
       return null;
     }
     // iOS hands the token over a moment after the permission: wait for it.
     try {
       return await _refreshes.stream.first.timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      return null;
+      throw const PushNoToken();
     }
   }
 

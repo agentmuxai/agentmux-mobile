@@ -168,8 +168,15 @@ class FakePushPlatform implements PushPlatform {
   @override
   Future<PushPermission> permissionNow() async => permission;
 
+  /// Thrown by [token] when set.
+  Object? tokenFailure;
+
   @override
-  Future<PushToken?> token() async => current;
+  Future<PushToken?> token() async {
+    final failure = tokenFailure;
+    if (failure != null) throw failure;
+    return current;
+  }
 
   @override
   Stream<PushToken> get tokenRefreshes => refreshes.stream;

@@ -70,13 +70,16 @@ class _NotificationsSectionState extends ConsumerState<NotificationsSection> {
           key: const ValueKey('push-unavailable'),
           leading: Icon(Icons.notifications_off_outlined, color: p.textMuted),
           title: Text('Notifications are not available in this build', style: TextStyle(color: p.textPrimary)),
+          trailing: TextButton(onPressed: c.enable, child: const Text('Try again')),
         ));
       case PushStatus.failed:
         tiles.add(ListTile(
           key: const ValueKey('push-failed'),
           leading: Icon(Icons.error_outline, color: p.error),
           title: Text(s.error ?? 'Something went wrong', style: TextStyle(color: p.textPrimary)),
-          trailing: TextButton(onPressed: c.load, child: const Text('Try again')),
+          // Turning on covers a first try and a phone already on: a load
+          // does nothing for a phone that never got that far.
+          trailing: TextButton(onPressed: c.enable, child: const Text('Try again')),
         ));
       case PushStatus.on:
         tiles.addAll([

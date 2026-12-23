@@ -269,6 +269,17 @@ void main() {
       expect(r.platform.permissionAsks, 0);
     });
 
+    test('a phone never asked, though turned on before, offers the switch', () async {
+      // A reinstall keeps what the keychain holds and not the permission.
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      r.platform.permission = PushPermission.notAsked;
+      r.platform.current = null;
+      await r.push.load();
+      expect(r.state.status, PushStatus.off);
+      expect(r.platform.permissionAsks, 0);
+    });
+
     test('a load that is already running is not started twice', () async {
       final r = Rig();
       seedVectorIdentity(r.store);

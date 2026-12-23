@@ -95,7 +95,8 @@ class PushChannel(private val activity: Activity, messenger: BinaryMessenger) :
                 if (!token.isNullOrEmpty()) {
                     result.success(token)
                 } else {
-                    result.error("not_configured", "no push token", null)
+                    // Configured, but none to be had now (no connection).
+                    result.error("no_token", "no push token", null)
                 }
             }
         } catch (e: IllegalStateException) {
