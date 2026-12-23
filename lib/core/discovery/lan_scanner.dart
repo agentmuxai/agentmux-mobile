@@ -12,6 +12,7 @@ typedef TxtFields = ({
   String? channel,
   String? os,
   String? installId,
+  int? viewerPort,
 });
 
 /// One way of browsing the LAN for `_agentmux._tcp` services, run once per
@@ -66,4 +67,5 @@ LanInstance lanInstanceFromService({
       // `channels_running` is not in TXT (it changes); the fleet feed has it.
       os: txt.os,
       installId: txt.installId,
+      viewerPort: txt.viewerPort,
     );
