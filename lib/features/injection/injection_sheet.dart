@@ -26,6 +26,23 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
   static const _priorities = ['normal', 'urgent'];
   static const _priorityLabels = {'normal': 'Normal', 'urgent': 'Urgent'};
 
+  /// Sends, and says how it went when the sheet has been closed meanwhile.
+  Future<void> _send(InjectionKey key) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final draft = injectionProvider(key);
+    // Listened to, so the state is still there to read after the send.
+    final held = container.listen(draft, (_, _) {});
+    await container.read(draft.notifier).submit();
+    final state = held.read();
+    held.close();
+    if (mounted || !messenger.mounted) return;
+    final said = state.error != null
+        ? "Didn't send to ${key.targetAgent}: ${state.error}"
+        : state.sent?.queuedNotice;
+    if (said != null) messenger.showSnackBar(SnackBar(content: Text(said)));
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -34,9 +51,11 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final draft = injectionProvider(
-      (session: ref.watch(sessionProvider), targetAgent: widget.targetAgent),
+    final key = (
+      session: ref.watch(sessionProvider),
+      targetAgent: widget.targetAgent,
     );
+    final draft = injectionProvider(key);
     final state = ref.watch(draft);
     final notifier = ref.read(draft.notifier);
 
@@ -122,7 +141,7 @@ class _InjectionSheetState extends ConsumerState<InjectionSheet> {
           FilledButton(
             onPressed: state.submitting || state.message.trim().isEmpty
                 ? null
-                : notifier.submit,
+                : () => _send(key),
             style: FilledButton.styleFrom(
               backgroundColor: context.palette.primary,
               padding: const EdgeInsets.symmetric(vertical: 12),
