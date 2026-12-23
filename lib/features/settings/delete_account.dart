@@ -7,17 +7,47 @@ import '../../core/auth/auth_provider.dart';
 import '../../shared/theme/app_theme.dart';
 
 const deleteAccountTitle = 'Delete your account?';
-const deleteAccountBody =
+const _whatIsDeleted =
     'This deletes your AgentMux Cloud account: your sign-in, your list of '
     'agents, your keys and your message history. Your computers keep working '
-    'on their own, and signing in again later starts a new, empty account.\n\n'
+    'on their own, and signing in again later starts a new, empty account.\n\n';
+const _whatElse =
     'It may not remove everything else you set up in AgentMux Cloud. To have '
     'that deleted too, email privacy@agentmux.ai before you delete.\n\n'
     'If you signed in with Apple, also remove AgentMux in your iPhone Settings: '
     'your name, Sign-In & Security, Sign in with Apple. Apple keeps that '
     'connection until you do.\n\n'
     "This can't be undone.";
+
+/// What the confirmation says about cloud workspaces: [count] of them go with
+/// the account; null when the number cannot be read.
+String? deleteAccountWorkspacesText(int? count) => switch (count) {
+  null =>
+    'Any cloud workspaces you have, and their files, are deleted at once. '
+        "They can't be restored.",
+  0 => null,
+  1 =>
+    'Your cloud workspace and its files are deleted at once. '
+        "It can't be restored.",
+  _ =>
+    'Your $count cloud workspaces and their files are deleted at once. '
+        "They can't be restored.",
+};
+
+/// The whole question, for [workspaces] cloud workspaces (null: unknown).
+String deleteAccountBody(int? workspaces) {
+  final about = deleteAccountWorkspacesText(workspaces);
+  return [
+    _whatIsDeleted,
+    if (about != null) '$about\n\n',
+    _whatElse,
+  ].join();
+}
+
 const accountDeletedText = 'Your account was deleted.';
+const accountDeletingText =
+    'Your account is being deleted. It is locked now, and the rest is removed '
+    'automatically.';
 const signedOutText = 'You are signed out.';
 const deleteAccountFailedText =
     "We couldn't finish deleting your account. Nothing is lost by trying again.";
@@ -25,12 +55,24 @@ const deleteAccountRefusedText =
     "This account can't be deleted from the app. Email privacy@agentmux.ai "
     'and we will delete it for you.';
 
+// A second tap while the workspaces are being counted asks nothing more.
+bool _asking = false;
+
 /// "Delete account" in Settings: asks once, deletes, and ends the session.
 /// App Store guideline 5.1.1(v) and Google Play both ask for this in the app.
 Future<void> confirmAndDeleteAccount(
   BuildContext context,
   WidgetRef ref,
 ) async {
+  if (_asking) return;
+  _asking = true;
+  final int? workspaces;
+  try {
+    workspaces = await ref.read(muxbusClientProvider).accountWorkspaces();
+  } finally {
+    _asking = false;
+  }
+  if (!context.mounted) return;
   final sure = await showDialog<bool>(
     context: context,
     builder:
@@ -42,7 +84,7 @@ Future<void> confirmAndDeleteAccount(
             style: TextStyle(color: context.palette.textPrimary),
           ),
           content: Text(
-            deleteAccountBody,
+            deleteAccountBody(workspaces),
             style: TextStyle(color: context.palette.textSecondary),
           ),
           actions: [
@@ -103,6 +145,11 @@ Future<void> _delete(BuildContext context, WidgetRef ref) async {
     case DeleteAccountOutcome.deleted:
       await auth.endSessionAfterDeletion();
       messenger.showSnackBar(const SnackBar(content: Text(accountDeletedText)));
+    case DeleteAccountOutcome.deleting:
+      await auth.endSessionAfterDeletion();
+      messenger.showSnackBar(
+        const SnackBar(content: Text(accountDeletingText)),
+      );
     case DeleteAccountOutcome.signedOut:
       // The service no longer knows this session; whether the account is gone
       // is not something to claim.

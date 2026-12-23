@@ -23,6 +23,9 @@ enum DeleteAccountOutcome {
   /// The account and what it stored are gone (also: it already was).
   deleted,
 
+  /// The account is locked and still being removed; the service finishes it.
+  deleting,
+
   /// The token is no longer valid: the person is signed out already.
   signedOut,
 
@@ -240,9 +243,26 @@ class MuxbusClient implements PushApi {
 
   // ── Account ──────────────────────────────────────────────────────────────
 
+  /// How many cloud workspaces deleting the account would remove
+  /// (`GET /api/account/deletion`), for the question asked first. Null when
+  /// the number cannot be read; 0 from a service without that route (404),
+  /// whose deletion removes none.
+  Future<int?> accountWorkspaces() async {
+    try {
+      final res = await _dio.get<Object?>('/api/account/deletion');
+      final data = res.data;
+      final count = data is Map ? data['workspaces'] : null;
+      return count is int && count >= 0 ? count : null;
+    } on DioException catch (e) {
+      return e.response?.statusCode == 404 ? 0 : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Deletes the signed-in account and what it stored (`DELETE /api/account`).
-  /// The caller clears the local session on [DeleteAccountOutcome.deleted] and
-  /// [DeleteAccountOutcome.signedOut].
+  /// The caller clears the local session on [DeleteAccountOutcome.deleted],
+  /// [DeleteAccountOutcome.deleting] and [DeleteAccountOutcome.signedOut].
   Future<DeleteAccountOutcome> deleteAccount() async {
     // The token is made here, so that "could not refresh it" is told apart from
     // "the service says the session is gone": the first must not end the
@@ -268,14 +288,17 @@ class MuxbusClient implements PushApi {
       return DeleteAccountOutcome.failed;
     }
     try {
-      await _dio.delete<Object?>(
+      final res = await _dio.delete<Object?>(
         '/api/account',
         options: Options(
           headers: {'Authorization': 'Bearer $token'},
           extra: {'noRefresh': true},
         ),
       );
-      return DeleteAccountOutcome.deleted;
+      // 202: accepted and not finished. Only a 200 says it is all gone.
+      return res.statusCode == 202
+          ? DeleteAccountOutcome.deleting
+          : DeleteAccountOutcome.deleted;
     } on DioException catch (e) {
       return switch (e.response?.statusCode) {
         401 => DeleteAccountOutcome.signedOut,
