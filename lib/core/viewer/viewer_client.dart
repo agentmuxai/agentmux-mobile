@@ -514,6 +514,24 @@ class ViewerClient {
   static bool _saysStopped(Object? body) =>
       body is Map && body['reason'] == 'stopped_by_host';
 
+  /// [_mapped] for a request that asked for a stream: a refusal's body is
+  /// still unread, and only it says why a 403 was given.
+  static Future<Object> _mappedStreamed(DioException e) async {
+    final body = e.response?.data;
+    if (e.response?.statusCode != 403 || body is! ResponseBody) return _mapped(e);
+    try {
+      final bytes = await body.stream
+          .expand((chunk) => chunk)
+          .take(4096)
+          .toList()
+          .timeout(const Duration(seconds: 5));
+      if (_saysStopped(jsonDecode(utf8.decode(bytes)))) return const ViewerStopped();
+    } on Object {
+      // A body that can't be read says nothing more than the 403 did.
+    }
+    return const ViewerForbidden();
+  }
+
   /// Opens one agent's feed. Emits `null` once the server accepted the
   /// stream and again for every chunk received (heartbeats included: proof
   /// of life), and each [FeedEvent]. Errors with [ViewerUnauthorized],
@@ -622,8 +640,9 @@ class ViewerClient {
                 cancelOnError: true,
               );
         } on DioException catch (e, st) {
+          final error = await _mappedStreamed(e);
           if (!out.isClosed) {
-            out.addError(_mapped(e), st);
+            out.addError(error, st);
             await out.close();
           }
         } catch (e, st) {
