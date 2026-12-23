@@ -36,6 +36,27 @@ void main() {
     );
   });
 
+  test('202: being deleted, not yet deleted', () async {
+    final adapter = RouteAdapter({
+      '/api/account': const FakeAnswer(202, {'status': 'deleting'}),
+    });
+    expect(
+      await _client(adapter).deleteAccount(),
+      DeleteAccountOutcome.deleting,
+    );
+  });
+
+  test('the workspace count: a number, unknown, or none to speak of', () async {
+    Future<int?> counted(FakeAnswer answer) => _client(
+      RouteAdapter({'/api/account/deletion': answer}),
+    ).accountWorkspaces();
+    expect(await counted(const FakeAnswer(200, {'workspaces': 3})), 3);
+    expect(await counted(const FakeAnswer(200, {'workspaces': null})), isNull);
+    expect(await counted(const FakeAnswer(500, {})), isNull);
+    expect(await counted(const FakeAnswer.offline()), isNull);
+    expect(await counted(const FakeAnswer(404)), 0);
+  });
+
   test('401 means the session is already gone', () async {
     final adapter = RouteAdapter({
       '/api/account': const FakeAnswer(401, {'error': 'Unauthorized'}),

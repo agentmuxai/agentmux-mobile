@@ -80,6 +80,55 @@ void main() {
     expect(find.text(deleteAccountTitle), findsNothing);
   });
 
+  testWidgets('the question says how many cloud workspaces go', (tester) async {
+    for (final (answer, said) in <(FakeAnswer, String?)>[
+      (
+        const FakeAnswer(200, {'workspaces': 2}),
+        'Your 2 cloud workspaces and their files are deleted at once. '
+            "They can't be restored.",
+      ),
+      (
+        const FakeAnswer(200, {'workspaces': 1}),
+        'Your cloud workspace and its files are deleted at once. '
+            "It can't be restored.",
+      ),
+      (
+        const FakeAnswer(200, {'workspaces': null}),
+        'Any cloud workspaces you have, and their files, are deleted at once.',
+      ),
+      (
+        const FakeAnswer(500, {}),
+        'Any cloud workspaces you have, and their files, are deleted at once.',
+      ),
+      (const FakeAnswer(200, {'workspaces': 0}), null),
+      (const FakeAnswer(404), null),
+    ]) {
+      await _open(tester, {'/api/account/deletion': answer});
+      await tester.tap(_delete);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('cloud workspace'),
+        said == null ? findsNothing : findsOneWidget,
+      );
+      if (said != null) expect(find.textContaining(said), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('delete-account-cancel')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('an account still being removed is not said to be deleted', (
+    tester,
+  ) async {
+    final auth = await _open(tester, {
+      '/api/account': const FakeAnswer(202, {'status': 'deleting'}),
+    });
+    await _deleteAndConfirm(tester);
+    expect(auth.sessionsCleared, 1);
+    expect(find.text(accountDeletingText), findsOneWidget);
+    expect(find.text(accountDeletedText), findsNothing);
+  });
+
   testWidgets('confirmed: the account is deleted and the session ends', (
     tester,
   ) async {
