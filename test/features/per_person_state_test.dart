@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agentmux_mobile/core/api/api_provider.dart';
 import 'package:agentmux_mobile/core/api/muxbus_client.dart';
 import 'package:agentmux_mobile/core/auth/auth_provider.dart';
@@ -41,6 +43,14 @@ Map<String, FakeAnswer> serviceOf(String person) => {
   }),
 };
 
+/// Signed in, with a token that never arrives.
+class _NoToken extends FakeAuthRepository {
+  _NoToken() : super(signedIn: true);
+
+  @override
+  Future<String> getValidAccessToken() => Completer<String>().future;
+}
+
 void main() {
   late FakeAuthRepository auth;
   late RouteAdapter adapter;
@@ -54,9 +64,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         // The socket takes this one, and never gets a token to connect with.
-        authRepositoryProvider.overrideWithValue(
-          FakeAuthRepository(signedIn: true)..tokenError = StateError('offline'),
-        ),
+        authRepositoryProvider.overrideWithValue(_NoToken()),
         muxbusClientProvider.overrideWithValue(
           MuxbusClient(auth, httpClientAdapter: adapter),
         ),

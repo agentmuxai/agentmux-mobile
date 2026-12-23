@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 import 'package:web_socket_channel/io.dart';
@@ -20,21 +21,39 @@ class MuxbusEvent {
   final MuxbusEventType type;
 }
 
+/// Opens the socket; tests give their own.
+typedef MuxbusConnect = WebSocketChannel Function(Uri uri, Map<String, dynamic> headers);
+
 // Singleton WebSocket connection; connects on foreground, disconnects on background.
 // Broadcasts MuxbusEvent to all listeners.
 class MuxbusSocket with WidgetsBindingObserver {
-  MuxbusSocket(this._auth);
+  MuxbusSocket(this._auth, {MuxbusConnect? connect}) : _open = connect ?? _ioConnect;
 
   final AuthRepository _auth;
+  final MuxbusConnect _open;
+
+  static WebSocketChannel _ioConnect(Uri uri, Map<String, dynamic> headers) =>
+      IOWebSocketChannel.connect(uri, headers: headers);
+
   WebSocketChannel? _channel;
   final _controller = StreamController<MuxbusEvent>.broadcast();
   Timer? _pingTimer;
+  Timer? _retry;
   bool _disposed = false;
+  bool _foreground = true;
+
+  /// Counts the attempts and the disconnects. An attempt that finds it moved
+  /// on while it read the token leaves the socket to the newer one.
+  int _generation = 0;
+
+  /// Tries in a row that opened nothing, for the wait before the next.
+  int _failures = 0;
 
   Stream<MuxbusEvent> get events => _controller.stream;
 
   void init() {
     WidgetsBinding.instance.addObserver(this);
+    _foreground = WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused;
     _connect();
   }
 
@@ -48,16 +67,22 @@ class MuxbusSocket with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      _failures = 0;
       _connect();
     } else if (state == AppLifecycleState.paused) {
+      _foreground = false;
       _disconnect();
     }
   }
 
   Future<void> _connect() async {
-    if (_disposed || _channel != null) return;
+    if (_disposed || !_foreground || _channel != null) return;
+    final generation = ++_generation;
+    _retry?.cancel();
     try {
       final token = await _auth.getValidAccessToken();
+      if (generation != _generation) return;
       // No path suffix -- the ApiMapping for muxbus-ws.agentmux.ai has no
       // apiMappingKey, so the client connects at the domain root (matches
       // the desktop client, fixed for the same reason in agentmux#1955; see
@@ -72,14 +97,12 @@ class MuxbusSocket with WidgetsBindingObserver {
       // since this app has no web target) is what actually supports custom
       // handshake headers; the cross-platform WebSocketChannel.connect
       // factory does not.
-      _channel = IOWebSocketChannel.connect(
-        uri,
-        headers: {'Authorization': 'Bearer $token'},
-      );
+      final channel = _open(uri, {'Authorization': 'Bearer $token'});
+      _channel = channel;
 
-      _channel!.stream.listen(
+      channel.stream.listen(
         _onMessage,
-        onDone: _onDisconnect,
+        onDone: () => _onDisconnect(channel),
         onError: (Object e, StackTrace stackTrace) {
           AppLogger.log(
             'Muxbus socket stream error',
@@ -87,40 +110,53 @@ class MuxbusSocket with WidgetsBindingObserver {
             error: e,
             stackTrace: stackTrace,
           );
-          _onDisconnect();
+          _onDisconnect(channel);
         },
         cancelOnError: true,
       );
+      // A failed handshake also reaches the stream, which handles it.
+      unawaited(channel.ready.then<void>((_) => _failures = 0, onError: (Object _) {}));
 
       _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         _channel?.sink.add(json.encode({'type': 'ping'}));
       });
     } catch (e, stackTrace) {
-      // Auth failure or network error — retry on next foreground.
       AppLogger.log(
-        'Muxbus socket connect failed, will retry on next foreground',
+        'Muxbus socket connect failed, will retry',
         name: 'MuxbusSocket',
         error: e,
         stackTrace: stackTrace,
       );
+      if (generation == _generation) _retryLater();
     }
   }
 
   void _disconnect() {
+    _generation++;
+    _retry?.cancel();
     _pingTimer?.cancel();
     _pingTimer = null;
     _channel?.sink.close();
     _channel = null;
   }
 
-  void _onDisconnect() {
+  void _onDisconnect(WebSocketChannel channel) {
+    // One closed here, or replaced since, says nothing about the one in use.
+    if (!identical(channel, _channel)) return;
     _channel = null;
     _pingTimer?.cancel();
     _pingTimer = null;
-    // Reconnect after backoff when still in foreground.
-    if (!_disposed) {
-      Future.delayed(const Duration(seconds: 5), _connect);
-    }
+    _retryLater();
+  }
+
+  /// Tries again while the app is open: after 5 s, then twice as long each
+  /// time nothing opened, up to a minute.
+  void _retryLater() {
+    if (_disposed || !_foreground) return;
+    final seconds = min(60, 5 << min(_failures, 4));
+    _failures++;
+    _retry?.cancel();
+    _retry = Timer(Duration(seconds: seconds), _connect);
   }
 
   void _onMessage(dynamic raw) {
