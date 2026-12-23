@@ -40,6 +40,9 @@ class _HeldSend extends FakeAdapter {
   final sent = <Object?>[];
   Completer<void> held = Completer<void>();
 
+  /// The answer once let go: the computer took it, else no answer at all.
+  var takes = false;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -51,6 +54,15 @@ class _HeldSend extends FakeAdapter {
     }
     sent.add(options.data);
     await held.future;
+    if (takes) {
+      return ResponseBody.fromString(
+        '{"message_id":"x","state":"delivered"}',
+        202,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     throw DioException.receiveTimeout(
       timeout: const Duration(seconds: 20),
       requestOptions: options,
@@ -113,6 +125,22 @@ void main() {
     await s.settle(tester);
     expect(computer.sent, hasLength(2));
     expect(_messageId(computer.sent[1]), _messageId(computer.sent[0]));
+    await s.unmount(tester);
+  });
+
+  testWidgets('one the computer takes after the screen was left and opened '
+      'again does not stay as sending', (tester) async {
+    await open(tester);
+    computer.takes = true;
+    await show(tester, false);
+    await show(tester, true);
+    computer.held.complete();
+    await s.settle(tester);
+    expect(find.text('deploy it'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 31));
+    await s.settle(tester);
+    expect(find.text('deploy it'), findsNothing);
     await s.unmount(tester);
   });
 

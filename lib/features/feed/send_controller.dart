@@ -85,10 +85,21 @@ class SendController extends ChangeNotifier {
     Random? random,
   }) : _outbox = outbox ?? Outbox(),
        _random = random ?? Random.secure() {
-    _outbox.addListener(notifyListeners);
-    // Taken while no screen was open: it gets its time here.
+    _outbox.addListener(_onOutbox);
+    _timeTaken();
+  }
+
+  /// The outbox changed, here or by an earlier screen's send ending.
+  void _onOutbox() {
+    _timeTaken();
+    notifyListeners();
+  }
+
+  /// A taken message gets its time from the screen that is open, whichever
+  /// screen sent it.
+  void _timeTaken() {
     for (final m in _messages) {
-      if (m.state == SentState.taken) _expire(m);
+      if (m.state == SentState.taken && !_timers.containsKey(m.id)) _expire(m);
     }
   }
 
@@ -209,6 +220,7 @@ class SendController extends ChangeNotifier {
 
   void _expire(SentMessage sent) {
     _timers[sent.id] = Timer(takenFor, () {
+      _timers.remove(sent.id);
       if (_messages.remove(sent) && !_disposed) _outbox.changed();
     });
   }
@@ -235,7 +247,6 @@ class SendController extends ChangeNotifier {
         case SendAccepted():
           _log('accepted', sent);
           sent.state = SentState.taken;
-          if (!_disposed) _expire(sent);
           _outbox.changed();
         case SendRefused(kind: SendRefusal.inFlight) when inFlight < inFlightRetries:
           // The same message is being sent right now: ask again shortly.
@@ -291,7 +302,7 @@ class SendController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _outbox.removeListener(notifyListeners);
+    _outbox.removeListener(_onOutbox);
     for (final t in _timers.values) {
       t.cancel();
     }

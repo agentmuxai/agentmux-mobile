@@ -173,17 +173,6 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
 
   String _draftKey(PairedHost paired) => '${paired.id}/${widget.agent.name}';
 
-  /// Paired again, the computer has a new id here: what was sent under the old
-  /// one comes along.
-  void _moveOutbox(PairedHost from, PairedHost to) {
-    final old = _draftKey(from);
-    if (old == _draftKey(to)) return;
-    final sent = _outboxes.remove(old);
-    if (sent != null) _outboxes[_draftKey(to)] = sent;
-    final typed = _drafts.remove(old);
-    if (typed != null) _drafts[_draftKey(to)] = typed;
-  }
-
   void _disconnect() {
     _send?.dispose();
     _send = null;
@@ -330,7 +319,10 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
     final paired = await showQrScanScreen(context);
     if (!mounted || paired == null) return;
     if (!paired.sameTarget(_pairing.paired)) return;
-    _moveOutbox(_pairing.paired, paired);
+    // Paired again, the computer has a new id here: what was sent or typed
+    // under the old one comes along.
+    moveToPairing(_outboxes, _pairing.paired.id, paired.id);
+    moveToPairing(_drafts, _pairing.paired.id, paired.id);
     setState(() {
       _pairing = PairingMatch(paired: paired, host: paired.host, port: paired.port);
     });
