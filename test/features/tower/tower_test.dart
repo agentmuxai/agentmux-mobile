@@ -92,6 +92,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('viewing stopped on the computer is said as that', (tester) async {
+    await tester.pumpWidget(
+      _screen(FakeAdapter([const FakeResponse(403, json: {'reason': 'stopped_by_host'})])),
+    );
+    await _settle(tester);
+    expect(find.textContaining('Viewing was stopped on the computer'), findsOneWidget);
+    expect(find.textContaining(towerShareSetting), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a revoked token says pair again, and stops asking', (tester) async {
     final adapter = FakeAdapter([const FakeResponse(401)]);
     await tester.pumpWidget(_screen(adapter));

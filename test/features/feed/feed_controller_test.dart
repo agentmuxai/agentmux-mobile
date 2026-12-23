@@ -125,6 +125,24 @@ void main() {
     });
   });
 
+  test('viewing stopped on the computer is said, and watching comes back', () {
+    fakeAsync((async) {
+      feed.refuseWith = const ViewerStopped();
+      final c = controller()..start();
+      async.flushMicrotasks();
+      expect(c.connection, FeedConnection.stopped);
+      async.elapse(const Duration(seconds: 40));
+      expect(feed.connects.length, inInclusiveRange(2, 4), reason: 'asked slowly');
+
+      feed.refuseWith = null;
+      async.elapse(const Duration(seconds: 20));
+      feed.last.add(null);
+      async.flushMicrotasks();
+      expect(c.connection, FeedConnection.live);
+      c.dispose();
+    });
+  });
+
   test('a refused certificate says so, and keeps trying', () {
     fakeAsync((async) {
       feed.refuseWith = DioException(

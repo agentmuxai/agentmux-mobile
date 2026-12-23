@@ -12,6 +12,7 @@ import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
+import '../../shared/viewing_stopped_text.dart';
 import 'terminal_feed_controller.dart';
 
 /// One terminal of a paired computer, live and read-only
@@ -138,6 +139,10 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           'This terminal can\'t be watched',
           'It was closed on the computer, or it belongs to an agent hidden '
               'from paired devices.',
+        ),
+      TerminalConnection.stopped => (
+          viewingStoppedTitle,
+          viewingStoppedDetail,
         ),
       TerminalConnection.notShared => (
           'This computer doesn\'t share its terminals',

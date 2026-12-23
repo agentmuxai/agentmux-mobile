@@ -20,6 +20,7 @@ import '../../shared/widgets/adaptive.dart';
 import '../../shared/widgets/agent_state_chip.dart';
 import '../../shared/widgets/tag_chip.dart';
 import '../discovery/qr_scan_screen.dart';
+import '../../shared/viewing_stopped_text.dart';
 import 'feed_controller.dart';
 import 'send_controller.dart';
 import 'send_panel.dart';
@@ -493,6 +494,12 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
           detail: 'It no longer exists on the computer, or it is hidden from '
               'paired devices.',
         );
+      case FeedConnection.stopped:
+        return const _Message(
+          icon: Icons.visibility_off_outlined,
+          title: viewingStoppedTitle,
+          detail: viewingStoppedDetail,
+        );
       case FeedConnection.connecting ||
             FeedConnection.live ||
             FeedConnection.reconnecting ||
@@ -615,7 +622,8 @@ class ConnectionIndicator extends StatelessWidget {
       FeedConnection.paused => ('Paused', context.palette.textSecondary),
       FeedConnection.unauthorized ||
       FeedConnection.certificateChanged ||
-      FeedConnection.notFound =>
+      FeedConnection.notFound ||
+      FeedConnection.stopped =>
         null,
     };
     if (shown == null) return const SizedBox.shrink();
