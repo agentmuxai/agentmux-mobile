@@ -111,6 +111,11 @@ class ChannelNode {
   /// read (then it is this device that is behind, not the install).
   final DateTime? notPublishingSince;
 
+  /// Whether [agents] is a list read just now. Through the cloud it is, even
+  /// while [error] says why this network does not show it.
+  bool get agentsCurrent =>
+      presence == Presence.live && (error == null || route == ChannelRoute.cloud);
+
   ChannelNode withPairing(PairingMatch? pairing) => ChannelNode(
         name: name,
         via: via,
@@ -329,8 +334,9 @@ List<_Resolved> _mergeByInstallId(
 
 /// One install seen both on the LAN and in the cloud list. It keeps the LAN
 /// endpoint (a message goes over the LAN); its agents are the LAN list while
-/// the LAN answers, the cloud list when only the cloud is current, with
-/// kinds taken from whichever source has them.
+/// the LAN answers, the cloud list when only the cloud is current or the LAN
+/// side cannot be read (not paired, unreachable), with kinds taken from
+/// whichever source has them.
 ///
 /// Agent states come only from the list in use: the LAN's while the LAN is
 /// live (live, and how long), the cloud's only when the LAN is not. A state
@@ -346,7 +352,8 @@ FleetEntry _mergeChannel(
 }) {
   final lanLive = lan.presence == Presence.live;
   final cloudLive = cloud.presence == Presence.live;
-  final useCloud = !lanLive && cloudLive;
+  // Sightings keep a LAN side live while every read of it fails.
+  final useCloud = cloudLive && (!lanLive || lan.error != null);
   final primary = useCloud ? cloud.instance.agents : lan.instance.agents;
   final other = useCloud ? lan.instance.agents : cloud.instance.agents;
   final otherKinds = {
@@ -372,12 +379,13 @@ FleetEntry _mergeChannel(
       channelsRunning: running.isEmpty ? null : running.reduce(max),
     ),
     presence: lanLive || cloudLive ? Presence.live : lan.presence,
-    // The LAN's failure is not news while the cloud list stands in for it.
-    error: useCloud ? null : lan.error,
+    // A LAN side that has gone is not news while the cloud list stands in
+    // for it; one that answers sightings and refuses reads says why.
+    error: useCloud && !lanLive ? null : lan.error,
     lastSeen: lanSeen == null
         ? cloudSeen
         : (cloudSeen != null && cloudSeen.isAfter(lanSeen) ? cloudSeen : lanSeen),
-    route: switch ((lanLive, cloudLive)) {
+    route: switch ((lanLive && !useCloud, cloudLive)) {
       (true, false) => lan.route,
       (false, true) => ChannelRoute.cloud,
       _ => ChannelRoute.lanAndCloud,
