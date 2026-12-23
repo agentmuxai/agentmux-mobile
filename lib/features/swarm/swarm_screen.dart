@@ -90,11 +90,13 @@ ChannelNode? findChannel(List<HostNode> hosts, String hostKey, String channelKey
 List<LanAgent> swarmOrder(List<LanAgent> agents) {
   int rank(AgentState? s) => switch (s) {
         AgentState.waiting => 0,
-        AgentState.working => 1,
-        AgentState.idle => 2,
-        AgentState.stopped => 3,
-        AgentState.error => 4,
-        null => 5,
+        AgentState.signedOut => 1,
+        AgentState.limited => 2,
+        AgentState.working => 3,
+        AgentState.idle => 4,
+        AgentState.stopped => 5,
+        AgentState.error => 6,
+        null => 7,
       };
   return [...agents]
     ..sort((a, b) {

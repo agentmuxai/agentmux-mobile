@@ -145,6 +145,8 @@ class AgentStateView {
       AgentState.idle => 'idle',
       AgentState.stopped => 'stopped',
       AgentState.error => 'error',
+      AgentState.limited => 'out of quota',
+      AgentState.signedOut => 'needs sign-in',
     };
     var tooltip = switch (state) {
       AgentState.working => 'Working on a turn',
@@ -152,6 +154,8 @@ class AgentStateView {
       AgentState.idle => 'Running, not working on anything',
       AgentState.stopped => 'Not running: it exited',
       AgentState.error => 'Not running: it exited with an error',
+      AgentState.limited => "Can't work: its account is out of quota",
+      AgentState.signedOut => "Can't work: sign in again on the computer",
     };
 
     if (state == AgentState.working && since != null && live && !stale) {
@@ -207,7 +211,7 @@ String formatStateDuration(Duration d) {
 
 Color agentStateColor(AgentState state, AppPalette p) => switch (state) {
   AgentState.working => p.success,
-  AgentState.waiting => p.warning,
+  AgentState.waiting || AgentState.limited || AgentState.signedOut => p.warning,
   AgentState.idle || AgentState.stopped => p.textSecondary,
   AgentState.error => p.error,
 };

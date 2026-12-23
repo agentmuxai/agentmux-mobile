@@ -90,6 +90,8 @@ void main() {
       expect(parseAgentState('idle'), AgentState.idle);
       expect(parseAgentState('stopped'), AgentState.stopped);
       expect(parseAgentState('error'), AgentState.error);
+      expect(parseAgentState('limited'), AgentState.limited);
+      expect(parseAgentState('signed_out'), AgentState.signedOut);
       for (final bad in <Object?>[
         null,
         '',
