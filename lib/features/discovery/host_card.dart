@@ -399,7 +399,7 @@ List<Widget> _agentRows(
       Padding(
         padding: EdgeInsets.fromLTRB(indent, 0, 16, 12),
         child: Text(
-          channel.error == null ? 'No agents reported.' : 'Agents unknown.',
+          channel.error == null || channel.agentsCurrent ? 'No agents reported.' : 'Agents unknown.',
           style: TextStyle(color: context.palette.textFaint, fontSize: 13),
         ),
       ),
@@ -577,7 +577,7 @@ class AgentRow extends StatelessWidget {
     final lastSeen = agent.lastSeen;
     // Sightings can keep a channel live while its agents can't be read (its
     // viewing stopped): what is shown is then the last that was read.
-    final current = channel.presence == Presence.live && channel.error == null;
+    final current = channel.agentsCurrent;
     // A full-key connection reports each agent's last-seen time. A LAN one
     // reports names only, and those names are the agents its channel has
     // registered as reachable, so they are as current as the channel.

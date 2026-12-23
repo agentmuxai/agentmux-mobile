@@ -201,10 +201,24 @@ jobs:
             project.save
           '
 
+      # What the app says it is, in Settings and to the service.
+      - name: Read the version from pubspec.yaml
+        run: |
+          version=$(sed -n 's/^version:[[:space:]]*\([0-9][0-9.]*\)+[0-9][0-9]*[[:space:]]*$/\1/p' pubspec.yaml)
+          stamp=$(sed -n 's/^version:[[:space:]]*[0-9][0-9.]*+\([0-9][0-9]*\)[[:space:]]*$/\1/p' pubspec.yaml)
+          if [ -z "$version" ] || [ -z "$stamp" ]; then
+            echo "::error::pubspec.yaml has no version of the form 1.2.3+4"
+            exit 1
+          fi
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_STAMP=$stamp" >> "$GITHUB_ENV"
+
       - name: Build release IPA
         run: |
           flutter build ipa --release \
-            --export-options-plist=ios/ExportOptions.plist
+            --export-options-plist=ios/ExportOptions.plist \
+            --dart-define=APP_VERSION="$APP_VERSION" \
+            --dart-define=BUILD_STAMP="$BUILD_STAMP"
 
       - name: Upload to TestFlight
         env:

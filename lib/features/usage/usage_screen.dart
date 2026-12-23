@@ -80,6 +80,7 @@ class _TierBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isFree = tier == 'free';
+    final isOwner = tier == 'owner';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -95,29 +96,37 @@ class _TierBanner extends StatelessWidget {
             size: 20,
           ),
           const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isFree ? 'MuxBus · Free tier' : 'MuxBus · Metered',
-                style: TextStyle(
-                  color: context.palette.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isFree
+                      ? 'MuxBus · Free tier'
+                      : isOwner
+                          ? 'MuxBus'
+                          : 'MuxBus · Metered',
+                  style: TextStyle(
+                    color: context.palette.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
                 ),
-              ),
-              Text(
-                isFree
-                    ? 'Upgrade at cloud.agentmux.ai/billing'
-                    : messagePriceUsd == null
-                        ? 'Pay-as-you-go'
-                        : 'Pay-as-you-go · \$$messagePriceUsd per message',
-                style: TextStyle(
-                  color: context.palette.textSecondary,
-                  fontSize: 12,
+                Text(
+                  isFree
+                      ? 'Upgrade at cloud.agentmux.ai/billing'
+                      : isOwner
+                          ? 'This account is not billed'
+                          : messagePriceUsd == null
+                              ? 'Pay-as-you-go above the free allowance'
+                              : 'Pay-as-you-go · \$$messagePriceUsd per message above the free allowance',
+                  style: TextStyle(
+                    color: context.palette.textSecondary,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

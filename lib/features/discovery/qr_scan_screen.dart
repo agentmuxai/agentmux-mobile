@@ -44,6 +44,15 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   bool _unreadable = false;
   bool _forgotten = false;
 
+  /// The code that just failed. The camera goes on seeing it, and trying it
+  /// again by itself hides why it failed and counts against the computer's
+  /// limit of wrong codes: only a tap, or another code, goes on.
+  String? _failed;
+
+  /// Whether trying [_failed] again could work: the computer may not have
+  /// taken it. A refused or spent code needs a new one.
+  bool _canRetry = false;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -82,8 +91,12 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     final raw = capture.barcodes
         .map((b) => b.rawValue)
         .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
-    if (raw == null) return;
+    if (raw == null || raw == _failed) return;
+    await _use(raw);
+  }
 
+  Future<void> _use(String raw) async {
+    if (_connecting) return;
     final parsed = parseScannedCode(raw);
     if (parsed == null) {
       // Hold the guard across the await, so a second detection of the same
@@ -94,6 +107,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (!mounted || notice == _handled) return;
       setState(() {
         _connecting = false;
+        _canRetry = false;
         _error = notice ?? 'That QR code isn\'t a valid AgentMux pairing code.';
       });
       return;
@@ -102,6 +116,8 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     setState(() {
       _connecting = true;
       _error = null;
+      _failed = null;
+      _canRetry = false;
       if (_forgotten) _unreadable = _forgotten = false;
     });
     await _controller.stop();
@@ -134,6 +150,8 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (mounted) {
         setState(() {
           _connecting = false;
+          _failed = raw;
+          _canRetry = e is! PairingException || e.failure == PairingFailure.unreachable;
           if (e is PairingException && e.failure == PairingFailure.savedUnreadable) {
             _unreadable = true;
           }
@@ -210,6 +228,12 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       ),
                     ),
                   ],
+                  if (_canRetry)
+                    TextButton(
+                      onPressed: () => _use(_failed!),
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      child: const Text('Try again'),
+                    ),
                   // Keyed: the rows around it come and go while it asks.
                   if (_unreadable)
                     ForgetSavedComputers(

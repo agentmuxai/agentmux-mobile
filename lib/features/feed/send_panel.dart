@@ -47,6 +47,7 @@ class SendPanel extends ConsumerStatefulWidget {
     required this.draftKey,
     required this.canSend,
     required this.agentWorking,
+    this.viewingStopped = false,
     this.onSent,
   });
 
@@ -58,6 +59,9 @@ class SendPanel extends ConsumerStatefulWidget {
 
   /// The agent is in a turn: say it will read the message at its next step.
   final bool agentWorking;
+
+  /// The computer's person stopped this device's viewing: not a reconnect.
+  final bool viewingStopped;
 
   /// A message went out: the feed should show the latest.
   final VoidCallback? onSent;
@@ -203,7 +207,11 @@ class _SendPanelState extends ConsumerState<SendPanel> {
                         _focus.requestFocus();
                       },
                       decoration: InputDecoration(
-                        hintText: widget.canSend ? 'Message the agent' : 'Reconnecting…',
+                        hintText: widget.viewingStopped
+                            ? 'Viewing is stopped'
+                            : widget.canSend
+                                ? 'Message the agent'
+                                : 'Reconnecting…',
                         errorText: tooLong ? 'Over $maxMessageBytes bytes' : null,
                         isDense: true,
                         border: const OutlineInputBorder(),

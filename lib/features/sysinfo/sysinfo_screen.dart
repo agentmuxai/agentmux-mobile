@@ -14,6 +14,7 @@ import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
 import '../../core/viewer/pinned_tls.dart';
+import '../../shared/viewing_stopped_text.dart';
 
 /// A paired computer's CPU and memory, live
 /// (`PLAN_CHANNEL_AS_ONE_LIST_2026_10_13.md` step 3b): the last few minutes
@@ -34,6 +35,7 @@ enum SysinfoConnection {
   connecting,
   live,
   reconnecting,
+  stopped,
   tooOld,
   unpaired,
   certificateChanged,
@@ -130,6 +132,11 @@ class _SysinfoScreenState extends ConsumerState<SysinfoScreen> {
           _close();
           return;
         }
+        if (e is ViewerStopped) {
+          // Asked again: it comes back once viewing is allowed there.
+          _reconnectSoon(SysinfoConnection.stopped);
+          return;
+        }
         _reconnectSoon(isCertificateRefusal(e)
             ? SysinfoConnection.certificateChanged
             : SysinfoConnection.reconnecting);
@@ -175,6 +182,7 @@ class _SysinfoScreenState extends ConsumerState<SysinfoScreen> {
         SysinfoConnection.tooOld => const _Message('Update AgentMux on the computer to see its Sysinfo here.'),
         SysinfoConnection.unpaired => const _Message('This device was unpaired on the computer.'),
         SysinfoConnection.certificateChanged => const _Message(certificateChangedText),
+        SysinfoConnection.stopped => const _Message('$viewingStoppedTitle.\n\n$viewingStoppedDetail'),
         _ when latest == null => const Center(child: CircularProgressIndicator()),
         _ => ListView(
             padding: const EdgeInsets.all(12),

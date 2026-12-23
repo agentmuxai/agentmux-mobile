@@ -125,6 +125,16 @@ final class PushBridge {
           result(granted)
         }
       }
+    case "permission":
+      UNUserNotificationCenter.current().getNotificationSettings { settings in
+        let answer: String
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: answer = "granted"
+        case .notDetermined: answer = "notAsked"
+        default: answer = "denied"
+        }
+        DispatchQueue.main.async { result(answer) }
+      }
     case "token":
       // No token yet (the launch registration has not answered): ask again; it
       // arrives as a "token" call to Dart.

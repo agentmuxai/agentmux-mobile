@@ -231,6 +231,39 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('viewing stopped on the computer is said, and it comes back', (tester) async {
+    final adapter = FakeAdapter([
+      const FakeResponse(403, json: {'error': 'n', 'reason': 'stopped_by_host'}),
+      FakeResponse(200, keepOpen: true, chunks: [_sample(1000, 20)]),
+    ]);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        viewerClientFactoryProvider.overrideWithValue(
+          ({required host, required port, required fingerprint, token}) =>
+              ViewerClient(host: host, port: port, fingerprint: fingerprint, token: token, adapter: adapter),
+        ),
+      ],
+      child: MaterialApp(
+        home: SysinfoScreen(
+          pairing: PairingMatch(paired: testPairedHost(), host: '198.51.100.30', port: 29800),
+          random: _MaxRandom(),
+        ),
+      ),
+    ));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(find.textContaining('Viewing was stopped on the computer'), findsOneWidget);
+    expect(find.text('Reconnecting…'), findsNothing);
+
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('Live'), findsOneWidget);
+    expect(find.textContaining('Viewing was stopped'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('an older desktop says to update it', (tester) async {
     final adapter = FakeAdapter([const FakeResponse(404)]);
     await tester.pumpWidget(ProviderScope(

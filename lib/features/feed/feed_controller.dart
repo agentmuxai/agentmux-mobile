@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/discovery/peer_fields.dart';
+import '../../core/discovery/models/lan_instance.dart';
 import '../../core/fleet/channel_session.dart';
 import '../../core/viewer/feed_events.dart';
 import '../../core/viewer/viewer_client.dart';
@@ -84,6 +86,9 @@ class FeedController extends ChangeNotifier {
   Transcript? get transcript => _transcript;
 
   FeedStatus? _status;
+
+  /// Whether [_status] came over the connection now open.
+  bool _statusIsCurrent = false;
   DateTime? _statusAt;
 
   /// The agent's latest state from `status` events, for the header's chip;
@@ -231,6 +236,7 @@ class FeedController extends ChangeNotifier {
   }
 
   Future<void> _streamOnce(int run) async {
+    _statusIsCurrent = false;
     final done = Completer<void>();
     _streamDone = done;
     DateTime? connectedAt;
@@ -267,6 +273,8 @@ class FeedController extends ChangeNotifier {
       case FeedSnapshot():
         _transcript = Transcript(provider: event.provider)
           ..addFrames(event.lines);
+        // One from before this connection says nothing about these calls.
+        if (_statusIsCurrent) _endCallsOfStoppedAgent();
         _gen = event.gen;
         _nextLine = event.nextLine;
         // No transcript yet: nothing to resume from.
@@ -302,7 +310,17 @@ class FeedController extends ChangeNotifier {
       case FeedStatus():
         _status = event;
         _statusAt = clock.now();
+        _statusIsCurrent = true;
+        _endCallsOfStoppedAgent();
         _changed();
+    }
+  }
+
+  /// No call runs for an agent that is not in a turn.
+  void _endCallsOfStoppedAgent() {
+    final state = parseAgentState(_status?.state);
+    if (state != null && state != AgentState.working && state != AgentState.waiting) {
+      _transcript?.cancelOrphanedCalls();
     }
   }
 

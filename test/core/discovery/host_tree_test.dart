@@ -364,6 +364,33 @@ void main() {
           lastSeen: DateTime(2026, 10, 6, 12, 1),
         );
 
+    test('a LAN side that cannot be read gives way to a current cloud list', () {
+      for (final error in [ChannelError.notPaired, ChannelError.unreachable]) {
+        final found = lan(agents: const []);
+        final host = buildHostTrees([
+          FleetEntry(instance: found.instance, error: error, lastSeen: found.lastSeen),
+          cloud(),
+        ]).single;
+        final c = host.channels.single;
+        expect(c.agents.map((a) => a.name), ['AgentX', 'Camper'], reason: error.name);
+        expect(c.route, ChannelRoute.cloud);
+        // Why this network does not show them is still said.
+        expect(c.error, error);
+        // And they are shown as current: their list is.
+        expect(c.agentsCurrent, isTrue);
+      }
+    });
+
+    test('a LAN side that cannot be read keeps what it has without the cloud', () {
+      final found = lan();
+      final c = buildHostTrees([
+        FleetEntry(instance: found.instance, error: ChannelError.unreachable),
+        cloud(presence: Presence.stale),
+      ]).single.channels.single;
+      expect(c.agents.map((a) => a.name), ['Camper']);
+      expect(c.agentsCurrent, isFalse);
+    });
+
     test('the same install id is one channel, LAN + Cloud, reached over LAN',
         () {
       final host = buildHostTrees([lan(), cloud()]).single;

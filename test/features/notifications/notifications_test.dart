@@ -81,6 +81,33 @@ void main() {
       expect(find.byKey(const ValueKey('push-unavailable')), findsOneWidget);
     });
 
+    testWidgets('a phone turned on before with no token can ask again', (tester) async {
+      final r = _Rig();
+      seedVectorIdentity(r.store);
+      r.platform.current = null;
+      await r.pump(tester, _section());
+      expect(find.byKey(const ValueKey('push-unavailable')), findsOneWidget);
+      r.platform.current = const PushToken(platform: 'ios', token: 'aa11', apnsEnv: 'sandbox');
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(r.platform.permissionAsks, 1);
+      expect(find.byKey(const ValueKey('push-device')), findsOneWidget);
+    });
+
+    testWidgets('a first turn-on with no connection can be tried again', (tester) async {
+      final r = _Rig();
+      r.platform.tokenFailure = const PushNoToken();
+      await r.pump(tester, _section());
+      await tester.tap(find.byKey(const ValueKey('push-enable')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('push-failed')), findsOneWidget);
+      expect(find.textContaining('not available in this build'), findsNothing);
+      r.platform.tokenFailure = null;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('push-device')), findsOneWidget);
+    });
+
     Future<_Rig> turnedOn(WidgetTester tester) async {
       final r = _Rig();
       seedVectorIdentity(r.store);

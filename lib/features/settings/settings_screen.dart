@@ -79,8 +79,11 @@ class SettingsScreen extends ConsumerWidget {
                   leading: const Icon(Icons.cloud_outlined),
                   title: Text(
                     tierAsync.maybeWhen(
-                      data: (t) =>
-                          t == 'free' ? 'MuxBus · Free tier' : 'MuxBus · Metered',
+                      data: (t) => switch (t) {
+                        'free' => 'MuxBus · Free tier',
+                        'owner' => 'MuxBus',
+                        _ => 'MuxBus · Metered',
+                      },
                       orElse: () => 'MuxBus',
                     ),
                     style: TextStyle(color: context.palette.textPrimary),
@@ -89,9 +92,11 @@ class SettingsScreen extends ConsumerWidget {
                     tierAsync.maybeWhen(
                       // The figures are the service's: the Usage screen
                       // shows them.
-                      data: (t) => t == 'free'
-                          ? 'Free monthly allowance'
-                          : 'Pay-as-you-go',
+                      data: (t) => switch (t) {
+                        'free' => 'Free monthly allowance',
+                        'owner' => 'This account is not billed',
+                        _ => 'Pay-as-you-go',
+                      },
                       orElse: () => '',
                     ),
                     style: TextStyle(
