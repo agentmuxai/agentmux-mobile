@@ -42,13 +42,17 @@ extension OtherFrames on Transcript {
     if (result is Map && result['stopReason'] is String) {
       final stop = result['stopReason'];
       _endCalls(stop == 'end_turn' || stop == 'max_tokens' ? ToolState.done : ToolState.cancelled);
-      _endTurn(const {}, failed: false);
+      // The computer writes `error` when an error did end the turn.
+      _endTurn(const {}, failed: stop == 'error');
       return true;
     }
     final error = f['error'];
     if (error is Map && f['id'] != null) {
       final message = error['message'];
-      _otherError(message is String && message.isNotEmpty ? message : 'The agent returned an error.');
+      _items.add(ErrorItem(
+        _nextKey++,
+        message is String && message.isNotEmpty ? message : 'The agent returned an error.',
+      ));
       return true;
     }
     final params = f['params'];
@@ -175,20 +179,24 @@ extension OtherFrames on Transcript {
       case 'thread.started' || 'agentmux_context':
         return true;
       case 'turn.started':
+        // A turn that was cut off wrote no end; this one counts its items
+        // from the start again.
+        _endCalls(ToolState.cancelled);
+        _turnErrors.clear();
         _openTurn();
         return true;
       case 'turn.completed':
         _endCalls(ToolState.done);
         _endTurn(f, failed: false);
         return true;
-      case 'turn.failed' || 'error':
-        final error = f['error'];
-        final message = error is Map ? error['message'] : f['message'];
-        final said = message is String && message.isNotEmpty ? message : 'The turn failed.';
-        // A dropped connection it is already retrying.
-        if (said.contains('Reconnecting...')) return true;
+      case 'error':
+        // Shown, no more: the turn goes on until it says it failed.
+        _codexError(f);
+        return true;
+      case 'turn.failed':
+        _codexError(f);
         _endCalls(ToolState.cancelled);
-        _otherError(said);
+        _endTurn(const {}, failed: true);
         return true;
       case 'item.started' || 'item.updated' || 'item.completed':
         final item = f['item'];
@@ -204,10 +212,10 @@ extension OtherFrames on Transcript {
     String text(Object? v) => v is String ? v : '';
     switch (kind) {
       case 'agent_message' || 'message':
-        if (!completed) return true;
+        if (!completed || (kind == 'message' && item['role'] != 'assistant')) return true;
         var said = text(item['text']);
         final content = item['content'];
-        if (said.isEmpty && content is List && item['role'] != 'user') {
+        if (said.isEmpty && content is List) {
           said = [
             for (final b in content)
               if (b is Map && b['type'] == 'output_text') text(b['text']),
@@ -228,12 +236,17 @@ extension OtherFrames on Transcript {
         if (output.isNotEmpty) call.result = Transcript._cap(output);
         if (completed) {
           final code = item['exit_code'];
-          call.state = item['status'] == 'failed' || (code is num && code != 0)
-              ? ToolState.failed
-              : ToolState.done;
+          final status = item['status'];
+          call.state = status == 'declined'
+              ? ToolState.denied
+              : (status == null || status == 'completed') && (code is! num || code == 0)
+              ? ToolState.done
+              : ToolState.failed;
         }
       case 'mcp_tool_call' || 'file_change' || 'web_search':
         final call = _calls[id] ?? _codexTool(id, item);
+        final answer = _codexAnswer(item);
+        if (answer.isNotEmpty) call.result = Transcript._cap(answer);
         if (completed) {
           call.state = item['status'] == 'failed' || item['error'] != null
               ? ToolState.failed
@@ -242,7 +255,7 @@ extension OtherFrames on Transcript {
       case 'error':
         final message = text(item['message']);
         if (completed && message.isNotEmpty && !message.startsWith('Model metadata for')) {
-          _items.add(ErrorItem(_nextKey++, message));
+          _codexError(item);
         }
       default:
         return false;
@@ -271,6 +284,41 @@ extension OtherFrames on Transcript {
     }
   }
 
+  /// What an MCP tool answered: its error's words, else its result's text.
+  static String _codexAnswer(Map item) {
+    final error = item['error'];
+    if (error is Map && error['message'] is String) return error['message'] as String;
+    if (error is String) return error;
+    final result = item['result'];
+    if (result is String) return result;
+    final content = result is Map ? result['content'] : null;
+    if (content is! List) return '';
+    return [
+      for (final block in content)
+        if (_blockText(block).isNotEmpty) _blockText(block),
+    ].join('\n');
+  }
+
+  /// One row for one failure. Codex says it twice (`error`, then
+  /// `turn.failed`), each time with the API's answer as a JSON string.
+  void _codexError(Map f) {
+    final error = f['error'];
+    final raw = error is Map ? error['message'] : f['message'];
+    var message = raw is String && raw.isNotEmpty ? raw : 'The turn failed.';
+    var code = f['status'];
+    final nested = Transcript._json(message);
+    if (nested != null) {
+      code = nested['status'] ?? code;
+      final inner = nested['error'];
+      final said = inner is Map ? inner['message'] : nested['message'];
+      if (said is String && said.isNotEmpty) message = said;
+    }
+    // A dropped connection it is already retrying.
+    if (message.contains('Reconnecting...')) return;
+    if (!_turnErrors.add(message)) return;
+    _items.add(ErrorItem(_nextKey++, message, code: code is int && code > 0 ? code : null));
+  }
+
   // ─── Shared ────────────────────────────────────────────────────────────────
 
   ToolCallItem _addCall(String id, String name, String summary, Map<String, dynamic>? input) {
@@ -289,10 +337,7 @@ extension OtherFrames on Transcript {
       if (call.state == ToolState.running) call.state = state;
     }
     _calls.clear();
-  }
-
-  void _otherError(String message) {
-    _items.add(ErrorItem(_nextKey++, message));
-    _endTurn(const {}, failed: true);
+    // A reply after this is a new one.
+    _chunked = null;
   }
 }

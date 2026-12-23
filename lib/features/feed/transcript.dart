@@ -390,6 +390,9 @@ class Transcript {
   /// streamed chunks are being added to.
   final Map<String, ToolCallItem> _calls = {};
   TranscriptItem? _chunked;
+
+  /// What this Codex turn has already said went wrong.
+  final Set<String> _turnErrors = {};
   int _nextKey = 0;
 
   /// Items built from `stream_event` deltas, by content block index within

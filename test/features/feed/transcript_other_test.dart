@@ -73,7 +73,7 @@ void main() {
     expect(t.turn.open, isFalse);
   });
 
-  test('an ACP error is shown', () {
+  test('an ACP error is shown, and only the end of the turn ends it', () {
     final t = Transcript(provider: 'copilot')
       ..addFrames([
         jsonEncode({
@@ -83,6 +83,113 @@ void main() {
         }),
       ]);
     expect((t.items.single as ErrorItem).message, 'sign in first');
+
+    final steered = Transcript(provider: 'grok')
+      ..addFrames([
+        _chunk('agent_message_chunk', 'Working.'),
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'id': 4,
+          'error': {'message': 'not now'},
+        }),
+      ]);
+    expect(steered.turn.open, isTrue);
+    steered.addFrames([
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'result': {'stopReason': 'error'},
+      }),
+    ]);
+    expect(steered.turn.open, isFalse);
+    expect(steered.turn.last, isNull, reason: 'a failed turn is not a finished one');
+  });
+
+  test('Codex: one failure is one row, in its own words', () {
+    const said =
+        '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"Fixture request failed"}}';
+    final t = Transcript(provider: 'codex')
+      ..addFrames([
+        jsonEncode({'type': 'turn.started'}),
+        jsonEncode({'type': 'error', 'message': said}),
+        jsonEncode({
+          'type': 'turn.failed',
+          'error': {'message': said},
+        }),
+      ]);
+    final error = t.items.single as ErrorItem;
+    expect((error.message, error.code), ('Fixture request failed', 400));
+    expect(t.turn.open, isFalse);
+  });
+
+  test('Codex: an error on its own leaves the command running', () {
+    final t = Transcript(provider: 'codex')
+      ..addFrames([
+        jsonEncode({'type': 'turn.started'}),
+        _item('started', {'id': 'item_0', 'type': 'command_execution', 'command': 'ls'}),
+        jsonEncode({'type': 'error', 'message': 'a warning'}),
+        _item('completed', {
+          'id': 'item_0',
+          'type': 'command_execution',
+          'command': 'ls',
+          'status': 'completed',
+        }),
+      ]);
+    expect(t.items.map((i) => i.runtimeType), [ToolCallItem, ErrorItem]);
+    expect((t.items.first as ToolCallItem).state, ToolState.done);
+  });
+
+  test('Codex: a turn that was cut off does not take the next one\'s command', () {
+    final t = Transcript(provider: 'codex')
+      ..addFrames([
+        jsonEncode({'type': 'turn.started'}),
+        _item('started', {'id': 'item_0', 'type': 'command_execution', 'command': 'sleep 9'}),
+        jsonEncode({'type': 'turn.started'}),
+        _item('started', {'id': 'item_0', 'type': 'command_execution', 'command': 'ls'}),
+      ]);
+    final calls = t.items.cast<ToolCallItem>();
+    expect(calls.map((c) => (c.summary, c.state)), [
+      ('sleep 9', ToolState.cancelled),
+      ('ls', ToolState.running),
+    ]);
+  });
+
+  test('Codex: a declined command, a tool\'s answer, and a user message', () {
+    final t = Transcript(provider: 'codex')
+      ..addFrames([
+        _item('completed', {
+          'id': 'item_0',
+          'type': 'command_execution',
+          'command': 'rm x',
+          'status': 'declined',
+        }),
+        _item('completed', {
+          'id': 'item_1',
+          'type': 'mcp_tool_call',
+          'server': 's',
+          'tool': 'find',
+          'status': 'completed',
+          'result': {
+            'content': [
+              {'type': 'text', 'text': 'found 2'},
+            ],
+          },
+        }),
+        _item('completed', {
+          'id': 'item_2',
+          'type': 'mcp_tool_call',
+          'server': 's',
+          'tool': 'find',
+          'status': 'failed',
+          'error': {'message': 'no such thing'},
+        }),
+        _item('completed', {'id': 'item_3', 'type': 'message', 'role': 'user', 'text': 'mine'}),
+      ]);
+    final calls = t.items.cast<ToolCallItem>();
+    expect(calls.map((c) => (c.state, c.result)), [
+      (ToolState.denied, null),
+      (ToolState.done, 'found 2'),
+      (ToolState.failed, 'no such thing'),
+    ]);
   });
 
   test('Codex: reply, command with its output, and a failed turn', () {
