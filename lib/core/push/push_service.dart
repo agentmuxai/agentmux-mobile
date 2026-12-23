@@ -635,14 +635,20 @@ class HistoryController extends Notifier<HistoryState> {
   /// cleared is dropped instead of filling it again.
   int _epoch = 0;
 
+  /// Notes deleted here: a page asked for before that may still list them.
+  final _deleted = <String>{};
+
   /// Empties the history, and ends any read in progress.
   void reset() {
     _epoch++;
+    _deleted.clear();
     state = const HistoryState();
   }
 
+  /// Reads the newest page again. What is shown stays until it arrives.
   Future<void> refresh() async {
-    state = const HistoryState(loading: true);
+    _epoch++;
+    state = state.copyWith(loading: true, clearError: true);
     await _page(null, replace: true);
   }
 
@@ -668,7 +674,11 @@ class HistoryController extends Notifier<HistoryState> {
       }
       if (epoch != _epoch) return;
       state = state.copyWith(
-        entries: replace ? entries : [...state.entries, ...entries],
+        entries: [
+          if (!replace) ...state.entries,
+          for (final e in entries)
+            if (!_deleted.contains(e.item.id)) e,
+        ],
         cursor: page.cursor,
         clearCursor: page.cursor == null,
         loading: false,
@@ -699,6 +709,7 @@ class HistoryController extends Notifier<HistoryState> {
   Future<void> delete(String id) async {
     try {
       await _api.deleteInboxItem(await _keys.deviceId(), id);
+      _deleted.add(id);
       state = state.copyWith(entries: state.entries.where((e) => e.item.id != id).toList());
     } catch (e) {
       state = state.copyWith(error: _why(e));
@@ -708,7 +719,7 @@ class HistoryController extends Notifier<HistoryState> {
   Future<void> clear() async {
     try {
       await _api.clearInbox(await _keys.deviceId());
-      state = const HistoryState();
+      reset();
     } catch (e) {
       state = state.copyWith(error: _why(e));
     }

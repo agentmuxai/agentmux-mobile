@@ -63,6 +63,7 @@ class FakePushApi implements PushApi {
   Completer<void>? holdRegister;
   Completer<void>? holdGetPrefs;
   Completer<void>? holdDeviceEnabled;
+  Completer<void>? holdInbox;
 
   void _maybeFail() {
     final e = failWith;
@@ -123,7 +124,9 @@ class FakePushApi implements PushApi {
     final start = before == null ? 0 : inbox.indexWhere((i) => i.id == before) + 1;
     final page = inbox.skip(start).take(2).toList();
     final more = start + page.length < inbox.length;
-    return InboxPage(page, more ? page.last.id : null);
+    final answer = InboxPage(page, more ? page.last.id : null);
+    await holdInbox?.future;
+    return answer;
   }
 
   @override

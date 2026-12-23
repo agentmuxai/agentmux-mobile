@@ -748,6 +748,45 @@ void main() {
       });
     });
 
+    test('what is shown stays while the newest page is read again', () async {
+      final r = seeded();
+      await r.history.refresh();
+      final shown = r.historyState.entries.map((e) => e.item.id).toList();
+      r.api.holdInbox = Completer<void>();
+      final reading = r.history.refresh();
+      expect(r.historyState.entries.map((e) => e.item.id), shown);
+      expect(r.historyState.loading, isTrue);
+      r.api.holdInbox!.complete();
+      await reading;
+      expect(r.historyState.loading, isFalse);
+    });
+
+    test('a note deleted while a page is being read stays gone', () async {
+      final r = seeded();
+      await r.history.refresh();
+      r.api.holdInbox = Completer<void>();
+      final reading = r.history.refresh();
+      await Future<void>.delayed(Duration.zero);
+      await r.history.delete('a');
+      r.api.holdInbox!.complete();
+      await reading;
+      expect(r.historyState.entries.map((e) => e.item.id), ['b']);
+      expect(r.historyState.loading, isFalse);
+    });
+
+    test('clearing while a page is being read leaves the history empty', () async {
+      final r = seeded();
+      await r.history.refresh();
+      r.api.holdInbox = Completer<void>();
+      final reading = r.history.refresh();
+      await Future<void>.delayed(Duration.zero);
+      await r.history.clear();
+      r.api.holdInbox!.complete();
+      await reading;
+      expect(r.historyState.entries, isEmpty);
+      expect(r.historyState.loading, isFalse);
+    });
+
     test('opens notes on this phone, newest first, a page at a time', () async {
       final r = seeded();
       await r.history.refresh();
