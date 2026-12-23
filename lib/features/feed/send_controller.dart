@@ -57,6 +57,16 @@ class SentMessage {
   SendRefused? refusal;
 }
 
+/// What one agent was sent and its feed has not shown yet. It outlives the
+/// screen: a message still on its way, or one that got no answer, is there
+/// with its id when the screen is opened again.
+class Outbox extends ChangeNotifier {
+  /// Oldest first.
+  final messages = <SentMessage>[];
+
+  void changed() => notifyListeners();
+}
+
 /// Sends messages to one agent on a paired computer
 /// (`SPEC_SEND_FROM_THE_PHONE_2026_10_13.md` 5.2.1 and 5.5): asks whether this
 /// device may ([grant]), signs and posts each message, keeps what is in
@@ -71,8 +81,16 @@ class SendController extends ChangeNotifier {
     this.whereNow,
     this.takenFor = const Duration(seconds: 30),
     this.inFlightWait = const Duration(seconds: 1),
+    Outbox? outbox,
     Random? random,
-  }) : _random = random ?? Random.secure();
+  }) : _outbox = outbox ?? Outbox(),
+       _random = random ?? Random.secure() {
+    _outbox.addListener(notifyListeners);
+    // Taken while no screen was open: it gets its time here.
+    for (final m in _messages) {
+      if (m.state == SentState.taken) _expire(m);
+    }
+  }
 
   final ViewerClientFactory clientFor;
   final PairingMatch pairing;
@@ -100,7 +118,8 @@ class SendController extends ChangeNotifier {
   /// Whether the computer takes messages from this device; null until asked.
   SendGrant? get grant => _grant;
 
-  final _messages = <SentMessage>[];
+  final Outbox _outbox;
+  List<SentMessage> get _messages => _outbox.messages;
 
   /// What was sent and is not in the feed yet, oldest first.
   List<SentMessage> get messages => List.unmodifiable(_messages);
@@ -131,7 +150,8 @@ class SendController extends ChangeNotifier {
 
   ViewerClient _client() {
     final paired = pairing.paired;
-    final at = whereNow?.call() ?? pairing;
+    // [whereNow] reads the screen, which may have gone while a send goes on.
+    final at = (_disposed ? null : whereNow?.call()) ?? pairing;
     return clientFor(
       host: at.host,
       port: at.port,
@@ -150,7 +170,7 @@ class SendController extends ChangeNotifier {
     final sent = SentMessage(newMessageId(_random), message);
     _log('send', sent);
     _messages.add(sent);
-    notifyListeners();
+    _outbox.changed();
     unawaited(_attempt(sent));
     return true;
   }
@@ -164,7 +184,7 @@ class SendController extends ChangeNotifier {
       ..state = SentState.sending
       ..failure = null
       ..refusal = null;
-    notifyListeners();
+    _outbox.changed();
     unawaited(_attempt(sent));
   }
 
@@ -172,7 +192,7 @@ class SendController extends ChangeNotifier {
   void discard(String id) {
     final before = _messages.length;
     _messages.removeWhere((m) => m.id == id && m.state == SentState.failed);
-    if (_messages.length != before) notifyListeners();
+    if (_messages.length != before) _outbox.changed();
   }
 
   /// The feed now shows these message ids: they are no longer "Sending…".
@@ -184,7 +204,13 @@ class SendController extends ChangeNotifier {
       _timers.remove(m.id)?.cancel();
       return true;
     });
-    if (_messages.length != before && !_disposed) notifyListeners();
+    if (_messages.length != before && !_disposed) _outbox.changed();
+  }
+
+  void _expire(SentMessage sent) {
+    _timers[sent.id] = Timer(takenFor, () {
+      if (_messages.remove(sent) && !_disposed) _outbox.changed();
+    });
   }
 
   SentMessage? _find(String id) {
@@ -203,19 +229,18 @@ class SendController extends ChangeNotifier {
         messageId: sent.id,
         sign: (text) => keys.sign(deviceKeyAlias(pairing.paired.id), text),
       );
-      if (_disposed || !_messages.contains(sent)) return;
+      // With the screen gone the answer is still the message's.
+      if (!_messages.contains(sent)) return;
       switch (result) {
         case SendAccepted():
           _log('accepted', sent);
           sent.state = SentState.taken;
-          _timers[sent.id] = Timer(takenFor, () {
-            if (_messages.remove(sent) && !_disposed) notifyListeners();
-          });
-          notifyListeners();
+          if (!_disposed) _expire(sent);
+          _outbox.changed();
         case SendRefused(kind: SendRefusal.inFlight) when inFlight < inFlightRetries:
           // The same message is being sent right now: ask again shortly.
           await Future<void>.delayed(inFlightWait);
-          if (_disposed || !_messages.contains(sent)) return;
+          if (!_messages.contains(sent)) return;
           await _attempt(sent, inFlight: inFlight + 1);
           return;
         case SendRefused():
@@ -223,7 +248,7 @@ class SendController extends ChangeNotifier {
       }
     } on ViewerUnauthorized {
       _fail(sent, SendFailure.unpaired);
-      onUnauthorized?.call();
+      if (!_disposed) onUnauthorized?.call();
     } on DeviceKeyException {
       _fail(sent, SendFailure.key);
     } on DioException catch (e) {
@@ -254,18 +279,19 @@ class SendController extends ChangeNotifier {
   }
 
   void _fail(SentMessage sent, SendFailure failure) {
-    if (_disposed || !_messages.contains(sent)) return;
+    if (!_messages.contains(sent)) return;
     if (failure != SendFailure.refused) _log('failed (${failure.name})', sent);
     sent
       ..state = SentState.failed
       ..failure = failure;
-    notifyListeners();
+    _outbox.changed();
   }
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _outbox.removeListener(notifyListeners);
     for (final t in _timers.values) {
       t.cancel();
     }

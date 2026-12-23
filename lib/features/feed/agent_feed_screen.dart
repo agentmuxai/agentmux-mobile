@@ -97,11 +97,13 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
   SendController? _send;
 
   late final Map<String, String> _drafts;
+  late final Map<String, Outbox> _outboxes;
 
   @override
   void initState() {
     super.initState();
     _drafts = ref.read(feedDraftsProvider);
+    _outboxes = ref.read(feedOutboxProvider);
     _lifecycle = AppLifecycleListener(
       onPause: () => _feed?.pause(),
       onResume: () => _feed?.resume(),
@@ -140,6 +142,7 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
       onUnauthorized: () => unawaited(
         ref.read(pairedHostsProvider.notifier).markInvalid(paired.id),
       ),
+      outbox: _outboxes.putIfAbsent(_draftKey(paired), Outbox.new),
     );
     _send!.addListener(_onSend);
     unawaited(_send!.checkGrant());
@@ -169,23 +172,18 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
 
   String _draftKey(PairedHost paired) => '${paired.id}/${widget.agent.name}';
 
-  /// The controller going away holds the failed messages: their text goes back
-  /// to the box, before what was typed since.
-  void _keepFailed(SendController send) {
-    final failed = [
-      for (final m in send.messages)
-        if (m.state == SentState.failed) m.text,
-    ];
-    if (failed.isEmpty) return;
-    final typed = _drafts.remove(_draftKey(send.pairing.paired));
-    _drafts[_draftKey(_pairing.paired)] = [
-      ...failed,
-      if (typed != null && typed.isNotEmpty) typed,
-    ].join('\n');
+  /// Paired again, the computer has a new id here: what was sent under the old
+  /// one comes along.
+  void _moveOutbox(PairedHost from, PairedHost to) {
+    final old = _draftKey(from);
+    if (old == _draftKey(to)) return;
+    final sent = _outboxes.remove(old);
+    if (sent != null) _outboxes[_draftKey(to)] = sent;
+    final typed = _drafts.remove(old);
+    if (typed != null) _drafts[_draftKey(to)] = typed;
   }
 
   void _disconnect() {
-    if (_send case final send?) _keepFailed(send);
     _send?.dispose();
     _send = null;
     _feed
@@ -331,6 +329,7 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
     final paired = await showQrScanScreen(context);
     if (!mounted || paired == null) return;
     if (!paired.sameTarget(_pairing.paired)) return;
+    _moveOutbox(_pairing.paired, paired);
     setState(() {
       _pairing = PairingMatch(paired: paired, host: paired.host, port: paired.port);
     });

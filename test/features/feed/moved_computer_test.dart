@@ -98,7 +98,7 @@ void main() {
     expect(find.textContaining("Didn't send"), findsOneWidget);
   }
 
-  testWidgets('leaving the screen keeps a failed message as the draft', (
+  testWidgets('leaving the screen keeps the failed message and the draft', (
     tester,
   ) async {
     final s = PairedScreen(_adapter([snapshot, _refused]));
@@ -109,10 +109,10 @@ void main() {
 
     await s.unmount(tester);
 
-    expect(s.drafts['${s.paired.id}/AgentA'], 'deploy it\nand then test');
+    expect(s.drafts['${s.paired.id}/AgentA'], 'and then test');
   });
 
-  testWidgets('pairing again puts a failed message back in the box', (
+  testWidgets('pairing again keeps the failed message', (
     tester,
   ) async {
     final s = PairedScreen(
@@ -138,10 +138,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await s.settle(tester);
 
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).controller!.text,
-      'deploy it',
-    );
+    expect(find.text('deploy it'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
     await s.unmount(tester);
   });
 }

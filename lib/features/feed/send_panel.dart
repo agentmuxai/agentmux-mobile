@@ -13,6 +13,10 @@ import 'send_controller.dart';
 /// is `<pairing id>/<agent>`.
 final feedDraftsProvider = Provider<Map<String, String>>((_) => {});
 
+/// What each agent was sent and has not shown yet, under the same key as its
+/// draft, for as long as the app runs.
+final feedOutboxProvider = Provider<Map<String, Outbox>>((_) => {});
+
 /// The words that say why a computer takes no messages from this device,
 /// for the menu's "Send a message…"; null when it does (or has not said yet).
 String? sendGrantText(SendGrant? grant) => switch (grant) {
