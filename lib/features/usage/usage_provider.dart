@@ -12,7 +12,9 @@ class UsageNotifier extends AutoDisposeFamilyAsyncNotifier<UsageSummary, int> {
     final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
     ref.onDispose(lifecycle.dispose);
     ref.listen(cloudRefusalProvider, (_, refusal) {
-      if (refusal != null) ref.invalidateSelf();
+      // Not while reading: a refusal of this very read would ask it again,
+      // for as long as it is refused.
+      if (refusal != null && !state.isLoading) ref.invalidateSelf();
     });
     return ref.read(muxbusClientProvider).getUsage();
   }

@@ -49,6 +49,10 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   /// limit of wrong codes: only a tap, or another code, goes on.
   String? _failed;
 
+  /// Whether trying [_failed] again could work: the computer may not have
+  /// taken it. A refused or spent code needs a new one.
+  bool _canRetry = false;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -103,6 +107,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (!mounted || notice == _handled) return;
       setState(() {
         _connecting = false;
+        _canRetry = false;
         _error = notice ?? 'That QR code isn\'t a valid AgentMux pairing code.';
       });
       return;
@@ -112,6 +117,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       _connecting = true;
       _error = null;
       _failed = null;
+      _canRetry = false;
       if (_forgotten) _unreadable = _forgotten = false;
     });
     await _controller.stop();
@@ -145,6 +151,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
         setState(() {
           _connecting = false;
           _failed = raw;
+          _canRetry = e is! PairingException || e.failure == PairingFailure.unreachable;
           if (e is PairingException && e.failure == PairingFailure.savedUnreadable) {
             _unreadable = true;
           }
@@ -221,7 +228,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       ),
                     ),
                   ],
-                  if (_failed != null)
+                  if (_canRetry)
                     TextButton(
                       onPressed: () => _use(_failed!),
                       style: TextButton.styleFrom(foregroundColor: Colors.white),
@@ -231,11 +238,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                   if (_unreadable)
                     ForgetSavedComputers(
                       key: const ValueKey('forget-saved'),
-                      // The same code can be read again now.
-                      onForgotten: () => setState(() {
-                        _forgotten = true;
-                        _failed = null;
-                      }),
+                      onForgotten: () => _forgotten = true,
                     ),
                   if (_connecting) ...[
                     const SizedBox(height: 16),

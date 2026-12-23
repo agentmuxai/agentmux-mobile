@@ -1,5 +1,7 @@
 import 'package:agentmux_mobile/core/api/api_provider.dart';
 import 'package:agentmux_mobile/core/api/cloud_refusal.dart';
+import 'package:agentmux_mobile/core/api/muxbus_client.dart';
+import 'package:agentmux_mobile/core/auth/auth_provider.dart';
 import 'package:agentmux_mobile/features/usage/usage_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,7 +93,17 @@ void main() {
         '/billing/tier': const FakeAnswer(200, {'billing_tier': 'free'}),
       },
     );
-    final container = ProviderContainer(overrides: cloud.overrides);
+    // The client reports refusals as the app's does.
+    final container = ProviderContainer(overrides: [
+      authRepositoryProvider.overrideWithValue(cloud.auth),
+      muxbusClientProvider.overrideWith(
+        (ref) => MuxbusClient(
+          cloud.auth,
+          httpClientAdapter: cloud.adapter,
+          onRefusal: (refusal) => ref.read(cloudRefusalProvider.notifier).state = refusal,
+        ),
+      ),
+    ]);
     addTearDown(container.dispose);
     await show(tester, container, const UsageScreen());
     expect(find.text('10 / 2000'), findsOneWidget);
@@ -132,6 +144,22 @@ void main() {
     await reread(tester);
 
     expect(find.text('20 / 2000'), findsOneWidget);
+  });
+
+  testWidgets('a refused read of the figures is not tried again by it', (tester) async {
+    final (cloud, container) = await open(tester);
+    // The reading is refused too: the client reports that refusal as well.
+    cloud.adapter.routes['/usage/current'] = const FakeAnswer(429, {'error': 'slow-down', 'message': 'slow down'});
+    int reads() => cloud.adapter.requests.where((r) => r.uri.path == '/usage/current').length;
+    final before = reads();
+
+    container.read(cloudRefusalProvider.notifier).state =
+        const CloudRefusal(kind: CloudRefusalKind.allowance, message: 'used up');
+    for (var i = 0; i < 5; i++) {
+      await reread(tester);
+    }
+
+    expect(reads(), before + 1);
   });
 
   testWidgets('a refusal reads them again', (tester) async {

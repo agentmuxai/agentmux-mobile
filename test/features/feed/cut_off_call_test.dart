@@ -57,7 +57,7 @@ void main() {
     expect(_tool(t).steps.single.state, ToolState.running);
   });
 
-  for (final state in ['idle', 'stopped', 'error']) {
+  for (final state in ['idle', 'stopped', 'error', 'limited', 'signed_out']) {
     test('an agent that is $state is not running a call', () {
       fakeAsync((async) {
         final events = StreamController<FeedEvent?>();
@@ -74,6 +74,31 @@ void main() {
       });
     });
   }
+
+  test('a status from before a reconnect says nothing about the new transcript', () {
+    fakeAsync((async) {
+      final streams = <StreamController<FeedEvent?>>[];
+      final c = FeedController(
+        source: ({lastEventId}) {
+          streams.add(StreamController<FeedEvent?>());
+          return streams.last.stream;
+        },
+        onUnauthorized: () {},
+      )..start();
+      streams.last.add(const FeedStatus(state: 'idle'));
+      async.flushMicrotasks();
+      streams.last.close();
+      async.elapse(const Duration(minutes: 1));
+      expect(streams, hasLength(2));
+
+      // A call started while the stream was down.
+      streams.last.add(FeedSnapshot(provider: 'claude', gen: '1', fromLine: 0, nextLine: 2, lines: [userPrompt('one'), _call], id: '1:2'));
+      async.flushMicrotasks();
+
+      expect(c.transcript!.runningTool, isNotNull);
+      c.dispose();
+    });
+  });
 
   test('a status that came before the transcript applies to it', () {
     fakeAsync((async) {

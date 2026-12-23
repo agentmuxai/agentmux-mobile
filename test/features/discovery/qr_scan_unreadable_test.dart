@@ -136,6 +136,49 @@ void main() {
     expect(pairing.asked, 2);
   });
 
+  testWidgets('forgetting does not send the spent code again', (tester) async {
+    final pairing = await open(tester);
+    await scan(tester);
+    await fail(tester, pairing, PairingFailure.savedUnreadable);
+    await tester.tap(find.text('Forget saved computers'));
+    await tester.pump();
+    await tester.tap(find.text('Forget them'));
+    await tester.pump();
+    await tester.pump();
+
+    // The camera still sees it, and the computer has taken it.
+    await scan(tester);
+
+    expect(pairing.asked, 1);
+    expect(find.textContaining('Forgotten'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('only a code that could still work is offered again', (tester) async {
+    final pairing = await open(tester);
+    await scan(tester);
+    await fail(tester, pairing, PairingFailure.codeRejected);
+
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('another kind of code takes the offer to try again away', (tester) async {
+    final pairing = await open(tester);
+    await scan(tester);
+    await fail(tester, pairing, PairingFailure.unreachable);
+    expect(find.text('Try again'), findsOneWidget);
+
+    await runZonedGuarded(
+      () => scan(tester, 'https://example.test'),
+      (e, s) {
+        if (e is! MobileScannerException) Error.throwWithStackTrace(e, s);
+      },
+    );
+
+    expect(find.textContaining("isn't a valid AgentMux pairing code"), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
   testWidgets('after forgetting, the next scan takes the offer away', (tester) async {
     final pairing = await open(tester);
     await scan(tester);
@@ -147,7 +190,7 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Forgotten'), findsOneWidget);
 
-    await scan(tester);
+    await scan(tester, code.replaceFirst('ABCDEFGH23', 'ABCDEFGH24'));
     expect(find.textContaining('Forgotten'), findsNothing);
     expect(find.text('Forget saved computers'), findsNothing);
   });
