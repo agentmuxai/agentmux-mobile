@@ -176,7 +176,10 @@ extension OtherFrames on Transcript {
   bool _codexFrame(Map<String, dynamic> f) {
     final type = f['type'];
     switch (type) {
-      case 'thread.started' || 'agentmux_context':
+      case 'thread.started':
+        _turnErrors.clear();
+        return true;
+      case 'agentmux_context':
         return true;
       case 'turn.started':
         // A turn that was cut off wrote no end; this one counts its items

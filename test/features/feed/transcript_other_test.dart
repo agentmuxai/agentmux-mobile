@@ -121,6 +121,22 @@ void main() {
     expect(t.turn.open, isFalse);
   });
 
+  test('Codex: a new thread says the same failure again', () {
+    // Both fail before any turn starts.
+    final failed = jsonEncode({
+      'type': 'turn.failed',
+      'error': {'message': 'no model'},
+    });
+    final t = Transcript(provider: 'codex')
+      ..addFrames([
+        jsonEncode({'type': 'thread.started', 'thread_id': 'a'}),
+        failed,
+        jsonEncode({'type': 'thread.started', 'thread_id': 'b'}),
+        failed,
+      ]);
+    expect(t.items.whereType<ErrorItem>(), hasLength(2));
+  });
+
   test('Codex: an error on its own leaves the command running', () {
     final t = Transcript(provider: 'codex')
       ..addFrames([
