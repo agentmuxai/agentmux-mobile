@@ -166,6 +166,9 @@ class FakePushPlatform implements PushPlatform {
   }
 
   @override
+  Future<PushPermission> permissionNow() async => permission;
+
+  @override
   Future<PushToken?> token() async => current;
 
   @override

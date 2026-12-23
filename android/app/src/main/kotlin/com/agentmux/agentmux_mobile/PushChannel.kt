@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
 import io.flutter.plugin.common.BinaryMessenger
@@ -46,6 +47,7 @@ class PushChannel(private val activity: Activity, messenger: BinaryMessenger) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "requestPermission" -> requestPermission(result)
+            "permission" -> result.success(if (notificationsOn()) "granted" else "denied")
             "token" -> token(result)
             "takeLaunchOpen" -> {
                 val was = launchedByNotification
@@ -65,13 +67,16 @@ class PushChannel(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    /** Whether a note would be shown: the person can block the app's notes in any version. */
+    private fun notificationsOn() = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+
     private fun requestPermission(result: MethodChannel.Result) {
-        // Before Android 13 there is no runtime permission: notifications are on.
+        // Before Android 13 there is no runtime permission to ask for.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         ) {
-            result.success(true)
+            result.success(notificationsOn())
             return
         }
         pendingPermission?.success(false)

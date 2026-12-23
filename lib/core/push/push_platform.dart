@@ -17,7 +17,7 @@ class PushToken {
 }
 
 /// What the operating system says about showing notifications.
-enum PushPermission { granted, denied, unavailable }
+enum PushPermission { granted, denied, notAsked, unavailable }
 
 /// Facts about this phone the service needs, in the person's words and zone.
 class PushDeviceFacts {
@@ -38,6 +38,9 @@ abstract class PushPlatform {
   /// Asks the person for permission to show notifications (the system prompt
   /// the first time) and starts registering with the push service.
   Future<PushPermission> requestPermission();
+
+  /// What the system says now, without asking the person anything.
+  Future<PushPermission> permissionNow();
 
   /// The token, waiting a short while for the system to make one. Null when
   /// there is none (the build has no push configuration, or the system said no).
@@ -104,6 +107,23 @@ class MethodChannelPushPlatform implements PushPlatform {
     try {
       final granted = await _channel.invokeMethod<bool>('requestPermission');
       return granted == true ? PushPermission.granted : PushPermission.denied;
+    } on MissingPluginException {
+      return PushPermission.unavailable;
+    } on PlatformException {
+      return PushPermission.unavailable;
+    }
+  }
+
+  @override
+  Future<PushPermission> permissionNow() async {
+    if (!supported) return PushPermission.unavailable;
+    try {
+      return switch (await _channel.invokeMethod<String>('permission')) {
+        'granted' => PushPermission.granted,
+        'denied' => PushPermission.denied,
+        'notAsked' => PushPermission.notAsked,
+        _ => PushPermission.unavailable,
+      };
     } on MissingPluginException {
       return PushPermission.unavailable;
     } on PlatformException {

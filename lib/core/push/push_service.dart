@@ -140,6 +140,14 @@ class PushController extends Notifier<PushState> {
     if (!_platform.supported) return;
     if (state.status == PushStatus.working) return;
     if (state.status == PushStatus.on) {
+      // It may have been blocked in the system's settings since.
+      final started = _forgotten;
+      final permission = await _platform.permissionNow();
+      if (started != _forgotten) return;
+      if (permission == PushPermission.denied) {
+        state = state.copyWith(status: PushStatus.denied);
+        return;
+      }
       await _readControls();
       return;
     }
@@ -152,7 +160,13 @@ class PushController extends Notifier<PushState> {
         await _takeOver();
         return;
       }
+      final permission = await _platform.permissionNow();
       if (started != _forgotten) return;
+      // Android hands out a token whether or not a note may be shown.
+      if (permission == PushPermission.denied) {
+        state = state.copyWith(status: PushStatus.denied, clearError: true);
+        return;
+      }
       state = state.copyWith(status: PushStatus.working, clearError: true);
       final token = await _platform.token();
       if (started != _forgotten) return;

@@ -251,6 +251,24 @@ void main() {
       expect(r.state.status, PushStatus.on);
     });
 
+    test('notifications blocked in system settings are said, not shown as on', () async {
+      final r = Rig();
+      seedVectorIdentity(r.store);
+      r.platform.permission = PushPermission.denied;
+      await r.push.load();
+      expect(r.state.status, PushStatus.denied);
+      expect(r.api.registrations, isEmpty);
+      // Allowed again there, and Settings opened again.
+      r.platform.permission = PushPermission.granted;
+      await r.push.load();
+      expect(r.state.status, PushStatus.on);
+      // And blocked while the phone was on.
+      r.platform.permission = PushPermission.denied;
+      await r.push.load();
+      expect(r.state.status, PushStatus.denied);
+      expect(r.platform.permissionAsks, 0);
+    });
+
     test('a load that is already running is not started twice', () async {
       final r = Rig();
       seedVectorIdentity(r.store);
