@@ -5,6 +5,8 @@ import 'messages.dart';
 
 export 'messages.dart' show ContainerKind, Delivered, Jekt, MessageOrigin, NoticeTone, OriginKind;
 
+part 'transcript_other.dart';
+
 /// The feed screen's document: an agent's transcript frames turned into
 /// what the screen shows (`SPEC_AGENT_STATUS_AND_LIVE_PANE_FEED_2026_10_07.md`
 /// 6.2). Claude-shaped streams (Claude Code, and Qwen Code, which writes the
@@ -383,6 +385,11 @@ class Transcript {
   final Set<String> _streamedMessages = {};
   final List<TranscriptItem> _items = [];
   final Map<String, ToolCallItem> _tools = {};
+
+  /// An ACP or Codex agent's calls in the turn running, and the item its
+  /// streamed chunks are being added to.
+  final Map<String, ToolCallItem> _calls = {};
+  TranscriptItem? _chunked;
   int _nextKey = 0;
 
   /// Items built from `stream_event` deltas, by content block index within
@@ -435,7 +442,7 @@ class Transcript {
       if (_claude) {
         _claudeFrame(f);
       } else {
-        _plainFrame(f);
+        _otherFrame(f);
       }
     }
     if (_items.length > maxItems) {
@@ -1133,23 +1140,6 @@ class Transcript {
       : '${s.substring(0, maxResultChars)}\n…';
 
   // ─── other providers ───────────────────────────────────────────────────────
-
-  void _plainFrame(String frame) {
-    final f = _json(frame);
-    if (f == null) {
-      final t = frame.trim();
-      if (t.isNotEmpty) _items.add(PlainTextItem(_nextKey++, _cap(t)));
-      return;
-    }
-    if (f['type'] == 'amx_truncated') {
-      _truncated(f);
-      return;
-    }
-    final text = bestText(f);
-    if (text != null && text.trim().isNotEmpty) {
-      _items.add(PlainTextItem(_nextKey++, _cap(text)));
-    }
-  }
 
   /// The most readable text in a frame of an unknown shape.
   static String? bestText(Map<String, dynamic> f) {
