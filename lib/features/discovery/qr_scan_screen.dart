@@ -5,22 +5,25 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/deeplinks/open.dart';
 import '../../core/deeplinks/providers.dart';
-import '../../core/discovery/discovery_provider.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/pairing_service.dart';
 import '../../core/viewer/scanned_code.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
+import '../welcome/welcome.dart';
+
+/// What an older connect code gets: it no longer connects.
+const oldConnectCodeNotice =
+    'That older kind of code no longer connects. $whereTheQrCodeIs';
 
 /// Scans an AgentMux QR code and acts on it:
 ///
 /// - `agentmux://pair?v=1&...` pairs this device with the computer that shows
 ///   it (`SPEC_AGENT_STATUS_AND_LIVE_PANE_FEED_2026_10_07.md` 13.2), over TLS
 ///   pinned to the code's fingerprint, and pops with the new [PairedHost].
-/// - `agentmux://connect?host=<ip>&port=<port>&token=<key>` connects to the
-///   LAN instance it describes: the QR-code fallback for [ManualAddSheet],
-///   same `addManual` call.
+/// - `agentmux://connect?...`, an older code, connects to nothing: the screen
+///   says where the pairing code is and keeps scanning.
 class QrScanScreen extends ConsumerStatefulWidget {
   const QrScanScreen({super.key});
 
@@ -93,6 +96,15 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       return;
     }
 
+    final PairCode code;
+    switch (parsed) {
+      case PairCode():
+        code = parsed;
+      case OldConnectCode():
+        setState(() => _error = oldConnectCodeNotice);
+        return;
+    }
+
     setState(() {
       _connecting = true;
       _error = null;
@@ -100,20 +112,12 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     await _controller.stop();
 
     try {
-      switch (parsed) {
-        case PairCode():
-          final paired = await ref.read(pairingServiceProvider).pair(parsed);
-          if (!mounted) return;
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text('Paired with ${paired.hostname}')),
-          );
-          Navigator.of(context).pop(paired);
-        case ConnectCode(:final host, :final port, :final token):
-          await ref
-              .read(discoveryProvider.notifier)
-              .addManual(host, port, token);
-          if (mounted) Navigator.of(context).pop();
-      }
+      final paired = await ref.read(pairingServiceProvider).pair(code);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Paired with ${paired.hostname}')),
+      );
+      Navigator.of(context).pop(paired);
     } catch (e) {
       if (mounted) {
         setState(() {

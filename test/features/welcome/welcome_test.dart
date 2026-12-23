@@ -205,7 +205,7 @@ void main() {
         find.descendant(of: offer, matching: find.text(whereTheQrCodeIs)),
         findsOneWidget,
       );
-      // The scan is the filled button; the other ways come after it.
+      // The scan is the filled button, and the only way to add a computer.
       final scan = find.descendant(
         of: offer,
         matching: find.ancestor(
@@ -214,10 +214,7 @@ void main() {
         ),
       );
       expect(scan, findsOneWidget);
-      expect(
-        tester.getTopLeft(scan).dy,
-        lessThan(tester.getTopLeft(find.text('Connect manually')).dy),
-      );
+      expect(find.text('Connect manually'), findsNothing);
       expect(find.text(lanDiscoveryHint), findsOneWidget);
     },
   );

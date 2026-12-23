@@ -172,7 +172,7 @@ void main() {
 
     test('a user-added channel goes stale but is never gone', () {
       final (s, id) =
-          _add(const FleetStore(), _sight(source: EndpointSource.manual));
+          _add(const FleetStore(), _sight(source: EndpointSource.dev));
       expect(
         s.records[id]!.presence(t0.add(const Duration(hours: 5))),
         Presence.stale,
@@ -213,7 +213,7 @@ void main() {
     test('drops gone LAN channels and reports them', () {
       var (s, lan) = _add(const FleetStore(), _sight(port: 1, channel: 'a'));
       String manual;
-      (s, manual) = _add(s, _sight(port: 2, channel: 'b', source: EndpointSource.manual));
+      (s, manual) = _add(s, _sight(port: 2, channel: 'b', source: EndpointSource.dev));
       final (pruned, gone) = s.prune(t0.add(const Duration(minutes: 10)));
       expect(gone, [lan]);
       expect(pruned.records.keys, [manual]);
@@ -266,13 +266,13 @@ void main() {
   });
 
   group('route', () {
-    test('LAN discovery is LAN; a QR/manual entry is LAN only when private',
+    test('LAN discovery is LAN; a dev entry is LAN only when private',
         () {
       final (s, lan) = _add(const FleetStore(), _sight());
       expect(s.records[lan]!.route, ChannelRoute.lan);
       final (s2, private) = _add(
         s,
-        _sight(port: 2, channel: 'b', source: EndpointSource.manual),
+        _sight(port: 2, channel: 'b', source: EndpointSource.dev),
       );
       expect(s2.records[private]!.route, ChannelRoute.lan);
       final (s3, public) = _add(
@@ -282,7 +282,7 @@ void main() {
           address: '203.0.113.7',
           port: 3,
           channel: 'c',
-          source: EndpointSource.manual,
+          source: EndpointSource.dev,
         ),
       );
       expect(s3.records[public]!.route, ChannelRoute.direct);

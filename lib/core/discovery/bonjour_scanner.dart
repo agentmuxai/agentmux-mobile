@@ -121,10 +121,10 @@ class BonjourScanner implements LanScanner {
       }
     } catch (e, stackTrace) {
       // Same contract as MdnsScanner: a browse that cannot run yields
-      // nothing (QR and manual entry are the fallbacks), and says why.
+      // nothing (pairing by QR code is the fallback), and says why.
       errorDetail = e.toString();
       AppLogger.log(
-        'Bonjour browse failed, discovery falls back to manual/QR',
+        'Bonjour browse failed, discovery falls back to pairing by QR',
         name: 'BonjourScanner',
         error: e,
         stackTrace: stackTrace,

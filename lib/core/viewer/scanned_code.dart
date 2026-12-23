@@ -8,13 +8,11 @@ sealed class ScannedCode {
   const ScannedCode();
 }
 
-/// The older `agentmux://connect?host=&port=&token=` code: connect to a
-/// channel's LAN routes with the key it carries.
-class ConnectCode extends ScannedCode {
-  const ConnectCode({required this.host, required this.port, required this.token});
-  final String host;
-  final int port;
-  final String token;
+/// The older `agentmux://connect?host=&port=&token=` code. Computers are
+/// added by pairing, so the scanner only says where the pairing code is;
+/// nothing the old code carries is kept or used.
+class OldConnectCode extends ScannedCode {
+  const OldConnectCode();
 }
 
 /// `agentmux://pair?v=1&host=&port=&fp=&code=&hostname=&channel=`
@@ -51,7 +49,7 @@ ScannedCode? parseScannedCode(String raw) {
   final uri = Uri.tryParse(raw.trim());
   if (uri == null) return null;
   if (uri.scheme == 'agentmux' && uri.host == 'pair') return _parsePair(uri);
-  return _parseConnect(uri);
+  return _parseOldConnect(uri);
 }
 
 PairCode? _parsePair(Uri uri) {
@@ -76,15 +74,15 @@ PairCode? _parsePair(Uri uri) {
 }
 
 /// `agentmux://connect?host=<ip>&port=<port>&token=<key>`; any URI carrying
-/// those three is accepted, as before.
-ConnectCode? _parseConnect(Uri uri) {
+/// those three is recognised as one.
+OldConnectCode? _parseOldConnect(Uri uri) {
   final host = uri.queryParameters['host'];
   final token = uri.queryParameters['token'];
   if (host == null || host.isEmpty) return null;
   if (token == null || token.isEmpty) return null;
   final port = _port(uri.queryParameters['port']);
   if (port == null) return null;
-  return ConnectCode(host: host, port: port, token: token);
+  return const OldConnectCode();
 }
 
 bool _validHost(String host) =>

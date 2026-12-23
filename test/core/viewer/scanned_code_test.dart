@@ -85,26 +85,21 @@ void main() {
     });
   });
 
-  group('agentmux://connect (unchanged)', () {
-    test('still parses', () {
-      final code = parseScannedCode(
-        'agentmux://connect?host=198.51.100.20&port=29702&token=k',
-      ) as ConnectCode;
-      expect(code.host, '198.51.100.20');
-      expect(code.port, 29702);
-      expect(code.token, 'k');
+  group('the older agentmux://connect code', () {
+    test('is recognised, and keeps nothing it carries', () {
+      expect(
+        parseScannedCode(
+          'agentmux://connect?host=198.51.100.20&port=29702&token=k',
+        ),
+        isA<OldConnectCode>(),
+      );
     });
 
-    test('missing token is refused', () {
+    test('is nothing without all three parts', () {
       expect(
         parseScannedCode('agentmux://connect?host=198.51.100.20&port=1'),
         isNull,
       );
-    });
-
-    test('junk is refused', () {
-      expect(parseScannedCode('hello'), isNull);
-      expect(parseScannedCode('https://example.com/'), isNull);
     });
   });
 }

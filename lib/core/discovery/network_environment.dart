@@ -81,7 +81,6 @@ const _knownUnfriendlyCidrs = <String, String>{
       'networking, not a bug — LAN discovery can\'t reach a real network '
       'from here directly. Run `dart run scripts/discovery_relay.dart` on '
       'this machine to work around it (see that script\'s doc comment), or '
-      'use manual IP entry with your desktop\'s real LAN address, or '
       '(development only) scripts/run-emulator.sh.',
   // Carrier-grade NAT — common on mobile data, some hotel/campus WiFi.
   '100.64.0.0/10': 'this looks like carrier-grade NAT (CGNAT), common on '
