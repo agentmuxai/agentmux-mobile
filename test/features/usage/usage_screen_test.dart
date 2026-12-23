@@ -57,6 +57,14 @@ void main() {
   testWidgets('a metered account is told the answered price', (tester) async {
     await pump(tester, 'metered');
 
-    expect(find.text(r'Pay-as-you-go · $0.001 per message'), findsOneWidget);
+    expect(find.text(r'Pay-as-you-go · $0.001 per message above the free allowance'), findsOneWidget);
+  });
+
+  testWidgets('an owner account is told it is not billed', (tester) async {
+    await pump(tester, 'owner');
+
+    expect(find.text('This account is not billed'), findsOneWidget);
+    expect(find.textContaining('Pay-as-you-go'), findsNothing);
+    expect(find.textContaining('Metered'), findsNothing);
   });
 }
