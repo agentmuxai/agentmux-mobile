@@ -102,7 +102,14 @@ class PairingService {
       deviceId: result.deviceId,
       pairedAt: clock.now(),
     );
-    await store(host);
+    try {
+      await store(host);
+    } on PairingsUnreadable {
+      await _forget(alias);
+      throw const PairingException(PairingFailure.savedUnreadable);
+    } on PairingNotSaved {
+      throw const PairingException(PairingFailure.notSaved);
+    }
     // States and names only, never the token or the code.
     AppLogger.log('Paired with ${host.hostname}', name: 'Pairing');
     return host;

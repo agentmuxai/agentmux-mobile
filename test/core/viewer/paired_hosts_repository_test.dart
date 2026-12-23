@@ -142,4 +142,57 @@ void main() {
       expect(saved.single.port, 29801);
     });
   });
+
+  group('a key store that fails', () {
+    final a = testPairedHost(id: 'a', installId: 'install-a');
+    final b = testPairedHost(id: 'b', installId: 'install-b');
+    final c = testPairedHost(id: 'c', installId: 'install-c');
+
+    Future<(InMemorySecureStore, ProviderContainer)> start() async {
+      final store = InMemorySecureStore();
+      await PairedHostsRepository(store).save([a, b]);
+      final container = ProviderContainer(
+        overrides: [
+          secureStoreProvider.overrideWithValue(store),
+          deviceKeyStoreProvider.overrideWithValue(FakeDeviceKeyStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      return (store, container);
+    }
+
+    Future<List<String>> stored(InMemorySecureStore store) async => [
+      for (final h in await PairedHostsRepository(store).load()) h.id,
+    ];
+
+    test('a failed first read is read again before anything is written', () async {
+      final (store, container) = await start();
+      store.failReads = 1;
+      final hosts = container.read(pairedHostsProvider.notifier);
+      await hosts.ready;
+      await hosts.add(c);
+      expect(await stored(store), ['a', 'b', 'c']);
+      expect(container.read(pairedHostsProvider).map((h) => h.id), ['a', 'b', 'c']);
+    });
+
+    test('while it can not be read nothing is written, and adding says so', () async {
+      final (store, container) = await start();
+      store.failReads = 10;
+      final hosts = container.read(pairedHostsProvider.notifier);
+      await hosts.ready;
+      await hosts.remove('a');
+      await expectLater(hosts.add(c), throwsA(isA<PairingsUnreadable>()));
+      store.failReads = 0;
+      expect(await stored(store), ['a', 'b']);
+    });
+
+    test('adding says when the pairing was not saved', () async {
+      final (store, container) = await start();
+      final hosts = container.read(pairedHostsProvider.notifier);
+      await hosts.ready;
+      store.failWrites = true;
+      await expectLater(hosts.add(c), throwsA(isA<PairingNotSaved>()));
+      expect(container.read(pairedHostsProvider).map((h) => h.id), ['a', 'b', 'c']);
+    });
+  });
 }

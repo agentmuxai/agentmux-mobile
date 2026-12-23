@@ -52,6 +52,12 @@ class ViewerStopped extends ViewerForbidden {
 
 /// Why pairing failed, each with what the user can do about it.
 enum PairingFailure {
+  /// This phone could not read what it has saved, so it saved nothing.
+  savedUnreadable,
+
+  /// Paired for this run only: it could not be written down.
+  notSaved,
+
   /// `401`: the code expired, was used, or was mistyped.
   codeRejected,
 
@@ -74,6 +80,12 @@ class PairingException implements Exception {
   final PairingFailure failure;
 
   String get message => switch (failure) {
+        PairingFailure.savedUnreadable =>
+          'This phone could not read its saved computers, so nothing was '
+              'changed. Close the app, open it and scan a new code.',
+        PairingFailure.notSaved =>
+          'Paired, but this phone could not save it: it will be gone when the '
+              'app is closed.',
         PairingFailure.codeRejected =>
           'That code has expired or was already used. Show a new code on the '
               'computer and scan it again.',
