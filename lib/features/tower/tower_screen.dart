@@ -25,11 +25,12 @@ class TowerNow extends TowerSummary {
   final TowerSnapshot snapshot;
 }
 
-/// The computer doesn't share its processes (403).
+/// The computer's person stopped this device's viewing.
 class TowerStopped extends TowerSummary {
   const TowerStopped();
 }
 
+/// The computer doesn't share its processes (403).
 class TowerNotShared extends TowerSummary {
   const TowerNotShared();
 }
