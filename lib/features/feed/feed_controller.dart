@@ -59,6 +59,15 @@ class FeedController extends ChangeNotifier {
   /// A stream that stayed up this long resets the backoff.
   static const stableAfter = Duration(seconds: 30);
 
+  /// How many "not found" answers in a row a feed that was live takes before
+  /// it says the agent can't be watched.
+  static const missingAllowed = 5;
+
+  /// Whether this feed has been live: a 404 after that is a computer whose
+  /// AgentMux restarted and has not listed the agent yet, so it is asked again.
+  bool _wasLive = false;
+  int _missing = 0;
+
   FeedConnection _connection = FeedConnection.connecting;
   FeedConnection get connection => _connection;
 
@@ -127,7 +136,7 @@ class FeedController extends ChangeNotifier {
 
   bool get _terminal =>
       _connection == FeedConnection.unauthorized ||
-      _connection == FeedConnection.notFound;
+      (_connection == FeedConnection.notFound && !_wasLive);
 
   @override
   void dispose() {
@@ -173,6 +182,7 @@ class FeedController extends ChangeNotifier {
   Future<void> _loop(int run) async {
     while (run == _run) {
       var refused = false;
+      var missing = false;
       try {
         await _streamOnce(run);
       } on ViewerUnauthorized {
@@ -183,9 +193,12 @@ class FeedController extends ChangeNotifier {
         return;
       } on ViewerNotFound {
         if (run != _run) return;
-        _run++;
-        _set(FeedConnection.notFound);
-        return;
+        if (!_wasLive) {
+          _run++;
+          _set(FeedConnection.notFound);
+          return;
+        }
+        missing = ++_missing >= missingAllowed;
       } on FormatException {
         // An event the parser refuses (one line past its size limit).
         // Resuming from the same place would be sent the same event again,
@@ -198,6 +211,8 @@ class FeedController extends ChangeNotifier {
       if (run != _run) return;
       _set(refused
           ? FeedConnection.certificateChanged
+          : missing
+          ? FeedConnection.notFound
           : FeedConnection.reconnecting);
       await _wait(fullJitterBackoff(_attempt++, _random));
     }
@@ -211,6 +226,8 @@ class FeedController extends ChangeNotifier {
       (event) {
         if (run != _run) return;
         connectedAt ??= clock.now();
+        _wasLive = true;
+        _missing = 0;
         _set(FeedConnection.live);
         if (event != null) _apply(event, done);
       },

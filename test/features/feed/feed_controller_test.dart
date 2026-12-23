@@ -179,6 +179,58 @@ void main() {
     });
   });
 
+  test('a feed that was live keeps trying through the 404 of a restart', () {
+    fakeAsync((async) {
+      final c = controller()..start();
+      async.flushMicrotasks();
+      feed.last.add(_snapshot());
+      async.flushMicrotasks();
+
+      // The computer is back before the agent is known to it again.
+      feed.refuseWith = const ViewerNotFound();
+      feed.last.addError(TimeoutException('restart'));
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 2));
+      expect(c.connection, FeedConnection.reconnecting);
+      expect(_texts(c), ['one', 'two', 'three']);
+
+      feed.refuseWith = null;
+      async.elapse(const Duration(seconds: 30));
+      feed.last.add(null);
+      async.flushMicrotasks();
+      expect(c.connection, FeedConnection.live);
+      c.dispose();
+    });
+  });
+
+  test('an agent that stays unknown is said so, and watched when it returns', () {
+    fakeAsync((async) {
+      final c = controller()..start();
+      async.flushMicrotasks();
+      feed.last.add(_snapshot());
+      async.flushMicrotasks();
+
+      feed.refuseWith = const ViewerNotFound();
+      feed.last.addError(TimeoutException('gone'));
+      async.elapse(const Duration(minutes: 3));
+      expect(c.connection, FeedConnection.notFound);
+      final tries = feed.connects.length;
+
+      // In the background nothing is asked; coming back asks at once.
+      c.pause();
+      expect(c.connection, FeedConnection.paused);
+      async.elapse(const Duration(minutes: 3));
+      expect(feed.connects, hasLength(tries));
+      feed.refuseWith = null;
+      c.resume();
+      async.flushMicrotasks();
+      feed.last.add(null);
+      async.flushMicrotasks();
+      expect(c.connection, FeedConnection.live);
+      c.dispose();
+    });
+  });
+
   test('backoff grows while the computer stays away', () {
     fakeAsync((async) {
       feed.refuseWith = TimeoutException('down');
