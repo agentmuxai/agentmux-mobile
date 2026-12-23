@@ -118,18 +118,26 @@ class _SendPanelState extends ConsumerState<SendPanel> {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, _text]),
       builder: (context, _) {
-        return Column(
+        final rows = [
+          for (final m in controller.messages)
+            _SentRow(
+              message: m,
+              onRetry: () => controller.retry(m.id),
+              onDiscard: () => controller.discard(m.id),
+            ),
+        ];
+        final box = controller.grant == SendGrant.allowed;
+        final panel = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final m in controller.messages)
-              _SentRow(
-                message: m,
-                onRetry: () => controller.retry(m.id),
-                onDiscard: () => controller.discard(m.id),
-              ),
-            if (controller.grant == SendGrant.allowed) _composer(context),
-          ],
+          children: [...rows, if (box) _composer(context)],
+        );
+        // The message box keeps clear of the system's buttons by itself; rows
+        // with no box under them must too.
+        if (box || rows.isEmpty) return panel;
+        return ColoredBox(
+          color: context.feed.blockSolid,
+          child: SafeArea(top: false, child: panel),
         );
       },
     );

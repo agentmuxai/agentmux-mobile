@@ -144,6 +144,29 @@ void main() {
     await s.unmount(tester);
   });
 
+  testWidgets('a failed message stays above the system buttons while there is '
+      'no message box yet', (tester) async {
+    tester.view.padding = const FakeViewPadding(bottom: 144);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 144);
+    addTearDown(tester.view.reset);
+    await open(tester);
+    await show(tester, false);
+    computer.held.complete();
+    await s.settle(tester);
+    // The computer has not said yet whether this phone may send.
+    computer.hello = const FakeResponse(503, json: {});
+    await show(tester, true);
+
+    expect(find.byType(TextField), findsNothing);
+    final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final buttons = 144 / tester.view.devicePixelRatio;
+    expect(
+      tester.getRect(find.widgetWithText(TextButton, 'Try again')).bottom,
+      lessThanOrEqualTo(screen - buttons),
+    );
+    await s.unmount(tester);
+  });
+
   testWidgets('a message still on its way is shown when the screen is opened '
       'again, and then says how it went', (tester) async {
     await open(tester);
