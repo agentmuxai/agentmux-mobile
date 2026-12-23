@@ -16,10 +16,13 @@ import '../../core/viewer/viewer_fakes.dart';
 /// Every pairing waits for the test to say how it failed.
 class _HeldPairing extends Fake implements PairingService {
   Completer<PairedHost>? held;
+  var asked = 0;
 
   @override
-  Future<PairedHost> pair(PairCode code, {String? deviceName}) =>
-      (held = Completer<PairedHost>()).future;
+  Future<PairedHost> pair(PairCode code, {String? deviceName}) {
+    asked++;
+    return (held = Completer<PairedHost>()).future;
+  }
 }
 
 void main() {
@@ -39,10 +42,10 @@ void main() {
     return pairing;
   }
 
-  Future<void> scan(WidgetTester tester) async {
+  Future<void> scan(WidgetTester tester, [String? raw]) async {
     tester
         .widget<MobileScanner>(find.byType(MobileScanner))
-        .onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+        .onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: raw ?? code)]));
     await tester.pump();
     await tester.pump();
   }
@@ -63,7 +66,8 @@ void main() {
     // There is no camera here, so starting it a second time throws, out of a
     // call nothing awaits: the zone takes that one and nothing else.
     await runZonedGuarded(
-      () => scan(tester),
+      // Another code: the one that failed is not read again by itself.
+      () => scan(tester, code.replaceFirst('ABCDEFGH23', 'ABCDEFGH24')),
       (e, s) {
         if (e is! MobileScannerException) Error.throwWithStackTrace(e, s);
       },
@@ -106,6 +110,30 @@ void main() {
     expect(find.byType(QrScanScreen), findsNothing);
     expect(got, same(paired));
     expect(find.textContaining('could not save it'), findsOneWidget);
+  });
+
+  testWidgets('a code that failed is not tried again by itself', (tester) async {
+    final pairing = await open(tester);
+    await scan(tester);
+    await fail(tester, pairing, PairingFailure.unreachable);
+    final said = const PairingException(PairingFailure.unreachable).message;
+
+    // The camera still sees it.
+    await scan(tester);
+    expect(pairing.asked, 1);
+    expect(find.text(said), findsOneWidget);
+
+    await runZonedGuarded(
+      () async {
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        await tester.pump();
+      },
+      (e, s) {
+        if (e is! MobileScannerException) Error.throwWithStackTrace(e, s);
+      },
+    );
+    expect(pairing.asked, 2);
   });
 
   testWidgets('after forgetting, the next scan takes the offer away', (tester) async {
