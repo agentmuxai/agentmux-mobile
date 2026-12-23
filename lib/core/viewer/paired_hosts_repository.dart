@@ -113,6 +113,23 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
     }
   }
 
+  /// Reads the stored list again if it couldn't be read before, e.g. when the
+  /// app comes back: a key store can be unready at start.
+  Future<void> rereadIfUnread() async {
+    await ready;
+    if (_unread) await (_rereading ??= _load().whenComplete(() => _rereading = null));
+  }
+
+  /// Removes the stored list without reading it, for a list that never reads.
+  /// Throws when it can't be removed.
+  Future<void> forgetAll() async {
+    await ready;
+    await _writes;
+    await _repo.save(const []);
+    _unread = false;
+    state = const [];
+  }
+
   /// Stores [host], replacing any earlier pairing with the same channel of
   /// the same install. Throws [PairingsUnreadable] or [PairingNotSaved].
   Future<void> add(PairedHost host) async {
@@ -164,11 +181,8 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
   Future<bool?> _mutate(
     List<PairedHost> Function(List<PairedHost>) change,
   ) async {
-    await ready;
-    if (_unread) {
-      await (_rereading ??= _load().whenComplete(() => _rereading = null));
-      if (_unread) return null;
-    }
+    await rereadIfUnread();
+    if (_unread) return null;
     final next = List<PairedHost>.unmodifiable(change(state));
     state = next;
     // A failed write is logged, not thrown: the change already holds for

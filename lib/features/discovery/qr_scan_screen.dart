@@ -12,6 +12,7 @@ import '../../core/viewer/scanned_code.dart';
 import '../../core/viewer/viewer_client.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/adaptive.dart';
+import 'forget_saved_computers.dart';
 
 /// Scans an AgentMux QR code and acts on it:
 ///
@@ -37,6 +38,9 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   // against onDetect firing again for the same or a subsequent frame.
   bool _connecting = false;
   String? _error;
+
+  /// The saved computers can't be read: offer to forget them.
+  bool _unreadable = false;
 
   @override
   void dispose() {
@@ -96,6 +100,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     setState(() {
       _connecting = true;
       _error = null;
+      _unreadable = false;
     });
     await _controller.stop();
 
@@ -118,6 +123,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (mounted) {
         setState(() {
           _connecting = false;
+          _unreadable = e is PairingException && e.failure == PairingFailure.savedUnreadable;
           _error =
               e is PairingException
                   ? e.message
@@ -191,6 +197,7 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       ),
                     ),
                   ],
+                  if (_unreadable) const ForgetSavedComputers(),
                   if (_connecting) ...[
                     const SizedBox(height: 16),
                     const SizedBox(

@@ -186,6 +186,28 @@ void main() {
       expect(await stored(store), ['a', 'b']);
     });
 
+    test('a list that never reads can be forgotten, and pairing works again', () async {
+      final (store, container) = await start();
+      store.failReads = 1000;
+      final hosts = container.read(pairedHostsProvider.notifier);
+      await hosts.ready;
+      await expectLater(hosts.add(c), throwsA(isA<PairingsUnreadable>()));
+      await hosts.forgetAll();
+      await hosts.add(c);
+      store.failReads = 0;
+      expect(await stored(store), ['c']);
+    });
+
+    test('a list that reads later is shown when it is read again', () async {
+      final (store, container) = await start();
+      store.failReads = 1;
+      final hosts = container.read(pairedHostsProvider.notifier);
+      await hosts.ready;
+      expect(container.read(pairedHostsProvider), isEmpty);
+      await hosts.rereadIfUnread();
+      expect(container.read(pairedHostsProvider).map((h) => h.id), ['a', 'b']);
+    });
+
     test('adding says when the pairing was not saved', () async {
       final (store, container) = await start();
       final hosts = container.read(pairedHostsProvider.notifier);

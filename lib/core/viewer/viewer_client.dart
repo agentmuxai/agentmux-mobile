@@ -82,7 +82,8 @@ class PairingException implements Exception {
   String get message => switch (failure) {
         PairingFailure.savedUnreadable =>
           'This phone could not read its saved computers, so nothing was '
-              'changed. Close the app, open it and scan a new code.',
+              'changed. Close the app, open it and scan a new code. If it '
+              'keeps happening, forget the saved computers.',
         PairingFailure.notSaved =>
           'Paired, but this phone could not save it: it will be gone when the '
               'app is closed.',
