@@ -20,10 +20,22 @@ class HistoryScreen extends ConsumerStatefulWidget {
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   bool _confirmingClear = false;
 
+  /// Notes arrive while the app is away.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(historyControllerProvider.notifier).refresh());
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.read(historyControllerProvider.notifier).refresh(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   @override

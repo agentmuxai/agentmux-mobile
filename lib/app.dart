@@ -358,7 +358,7 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   void _requestOpen() {
     final now = clock.now();
     final last = _lastRequestAt;
-    if (last != null && now.difference(last) < _sameTap) return;
+    if (last != null && now.difference(last) <= _sameTap) return;
     _lastRequestAt = now;
     _pendingOpen = true;
     _applyPendingOpen();
@@ -371,8 +371,17 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
     _pendingOpen = false;
     // After the frame that carries the router built for this sign-in state.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.router.go('/notifications');
+      if (!mounted) return;
+      // Already there, the screen is kept as it is and reads nothing by
+      // itself; a tap is for a note it may not have yet.
+      if (widget.router.routeInformationProvider.value.uri.path == '/notifications') {
+        unawaited(ref.read(historyControllerProvider.notifier).refresh());
+      } else {
+        widget.router.go('/notifications');
+      }
     });
+    // A tap on an idle screen draws nothing by itself.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
