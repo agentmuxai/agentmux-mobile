@@ -403,6 +403,7 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
               controller: _send!,
               draftKey: _draftKey(_pairing.paired),
               canSend: connection == FeedConnection.live,
+              viewingStopped: connection == FeedConnection.stopped,
               agentWorking: parseAgentState(feed?.status?.state) == AgentState.working,
               onSent: _jumpToLatest,
             ),
