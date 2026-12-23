@@ -39,8 +39,10 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
   bool _connecting = false;
   String? _error;
 
-  /// The saved computers can't be read: offer to forget them.
+  /// The saved computers can't be read: offer to forget them. The offer
+  /// stays through later scans until they have been forgotten.
   bool _unreadable = false;
+  bool _forgotten = false;
 
   @override
   void dispose() {
@@ -100,18 +102,27 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     setState(() {
       _connecting = true;
       _error = null;
-      _unreadable = false;
+      if (_forgotten) _unreadable = _forgotten = false;
     });
     await _controller.stop();
 
     try {
       switch (parsed) {
         case PairCode():
-          final paired = await ref.read(pairingServiceProvider).pair(parsed);
+          PairedHost paired;
+          String said;
+          try {
+            paired = await ref.read(pairingServiceProvider).pair(parsed);
+            said = 'Paired with ${paired.hostname}';
+          } on PairingException catch (e) {
+            // Made but not written down: a pairing until the app closes.
+            final kept = e.paired;
+            if (kept == null) rethrow;
+            paired = kept;
+            said = e.message;
+          }
           if (!mounted) return;
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text('Paired with ${paired.hostname}')),
-          );
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(said)));
           Navigator.of(context).pop(paired);
         case ConnectCode(:final host, :final port, :final token):
           await ref
@@ -123,7 +134,9 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (mounted) {
         setState(() {
           _connecting = false;
-          _unreadable = e is PairingException && e.failure == PairingFailure.savedUnreadable;
+          if (e is PairingException && e.failure == PairingFailure.savedUnreadable) {
+            _unreadable = true;
+          }
           _error =
               e is PairingException
                   ? e.message
@@ -197,7 +210,12 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
                       ),
                     ),
                   ],
-                  if (_unreadable) const ForgetSavedComputers(),
+                  // Keyed: the rows around it come and go while it asks.
+                  if (_unreadable)
+                    ForgetSavedComputers(
+                      key: const ValueKey('forget-saved'),
+                      onForgotten: () => _forgotten = true,
+                    ),
                   if (_connecting) ...[
                     const SizedBox(height: 16),
                     const SizedBox(

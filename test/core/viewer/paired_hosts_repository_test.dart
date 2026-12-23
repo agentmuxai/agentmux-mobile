@@ -115,6 +115,14 @@ void main() {
       expect(keys.deleted, hasLength(2));
     });
 
+    test('a replaced pairing keeps its key while the replacement is not saved', () async {
+      await notifier().add(testPairedHost(id: 'old'));
+      store.failWrites = true;
+      await expectLater(notifier().add(testPairedHost(id: 'new')), throwsA(isA<PairingNotSaved>()));
+      // What is stored still names the old pairing, so it still needs its key.
+      expect(keys.deleted, isEmpty);
+    });
+
     test('without install ids, hostname and channel decide', () async {
       await notifier().add(testPairedHost(id: 'a', installId: null));
       await notifier()

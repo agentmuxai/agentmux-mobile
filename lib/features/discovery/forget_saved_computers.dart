@@ -8,7 +8,9 @@ import '../../core/viewer/paired_hosts_repository.dart';
 /// computer could ever be paired again. It asks first, in place. Drawn over
 /// the camera view, which is always dark.
 class ForgetSavedComputers extends ConsumerStatefulWidget {
-  const ForgetSavedComputers({super.key});
+  const ForgetSavedComputers({super.key, this.onForgotten});
+
+  final VoidCallback? onForgotten;
 
   @override
   ConsumerState<ForgetSavedComputers> createState() => _ForgetSavedComputersState();
@@ -23,6 +25,7 @@ class _ForgetSavedComputersState extends ConsumerState<ForgetSavedComputers> {
     try {
       await ref.read(pairedHostsProvider.notifier).forgetAll();
       said = 'Forgotten. Show a new code on the computer and scan it.';
+      if (mounted) widget.onForgotten?.call();
     } catch (e) {
       AppLogger.log('Could not forget the saved computers: ${e.runtimeType}', name: 'PairedHosts');
       said = "This phone couldn't remove them. Reinstall the app.";

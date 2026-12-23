@@ -9,6 +9,7 @@ import '../discovery/models/lan_instance.dart';
 import '../discovery/peer_fields.dart';
 import '../fleet/sse.dart';
 import 'feed_events.dart';
+import 'paired_host.dart';
 import 'pinned_tls.dart';
 import 'send_signature.dart';
 import 'sysinfo_events.dart';
@@ -76,8 +77,11 @@ enum PairingFailure {
 }
 
 class PairingException implements Exception {
-  const PairingException(this.failure);
+  const PairingException(this.failure, {this.paired});
   final PairingFailure failure;
+
+  /// The pairing that was made all the same: it holds until the app closes.
+  final PairedHost? paired;
 
   String get message => switch (failure) {
         PairingFailure.savedUnreadable =>

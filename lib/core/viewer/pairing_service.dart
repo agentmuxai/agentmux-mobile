@@ -63,7 +63,8 @@ class PairingService {
   final Random _random;
 
   /// Throws [PairingException] when the computer refuses or cannot be
-  /// reached; nothing is stored then.
+  /// reached; nothing is stored then. [PairingFailure.notSaved] is the
+  /// exception: the pairing is made and comes with it.
   Future<PairedHost> pair(PairCode code, {String? deviceName}) async {
     final id = _newId();
     final alias = deviceKeyAlias(id);
@@ -108,7 +109,7 @@ class PairingService {
       await _forget(alias);
       throw const PairingException(PairingFailure.savedUnreadable);
     } on PairingNotSaved {
-      throw const PairingException(PairingFailure.notSaved);
+      throw PairingException(PairingFailure.notSaved, paired: host);
     }
     // States and names only, never the token or the code.
     AppLogger.log('Paired with ${host.hostname}', name: 'Pairing');

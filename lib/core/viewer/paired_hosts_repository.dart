@@ -133,21 +133,20 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
   /// Stores [host], replacing any earlier pairing with the same channel of
   /// the same install. Throws [PairingsUnreadable] or [PairingNotSaved].
   Future<void> add(PairedHost host) async {
-    final saved = await _mutate(
-        (list) {
-          // The pairing this one replaces had a key of its own.
-          for (final h in list) {
-            if (h.sameTarget(host) && h.id != host.id) _deleteKey(h.id);
-          }
-          return [
-            for (final h in list)
-              if (!h.sameTarget(host)) h,
-            host,
-          ];
-        },
-    );
+    final replaced = <String>[];
+    final saved = await _mutate((list) {
+      replaced.addAll([for (final h in list) if (h.sameTarget(host) && h.id != host.id) h.id]);
+      return [
+        for (final h in list)
+          if (!h.sameTarget(host)) h,
+        host,
+      ];
+    });
     if (saved == null) throw const PairingsUnreadable();
     if (!saved) throw const PairingNotSaved();
+    // The pairings this one replaces had keys of their own. Not before the
+    // save: the stored list names them until then.
+    replaced.forEach(_deleteKey);
   }
 
   /// Unpair: forgets the record on this device. (The grant on the computer

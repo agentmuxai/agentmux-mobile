@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:agentmux_mobile/core/viewer/paired_host.dart';
+import 'package:agentmux_mobile/core/viewer/paired_hosts_repository.dart';
 import 'package:agentmux_mobile/core/viewer/pairing_service.dart';
 import 'package:agentmux_mobile/core/viewer/scanned_code.dart';
 import 'package:agentmux_mobile/core/viewer/viewer_client.dart';
@@ -104,6 +105,22 @@ void main() {
     expect(keys.keys, isEmpty);
     expect(keys.deleted, hasLength(1));
     expect(stored, isEmpty);
+  });
+
+  test('a pairing that can not be saved is still handed over', () async {
+    adapter = FakeAdapter([const FakeResponse(200, json: {'token': 'amxv_dGVzdA', 'device_id': 'dev-9'})]);
+    final unsaved = PairingService(
+      clientFor: service().clientFor,
+      store: (h) async => throw const PairingNotSaved(),
+      keys: keys,
+    );
+    await expectLater(
+      unsaved.pair(_code),
+      throwsA(isA<PairingException>()
+          .having((e) => e.failure, 'failure', PairingFailure.notSaved)
+          .having((e) => e.paired?.token, 'token', 'amxv_dGVzdA')),
+    );
+    expect(keys.keys, hasLength(1), reason: 'the pairing is in use, so its key stays');
   });
 
   test('401: nothing is stored', () async {
