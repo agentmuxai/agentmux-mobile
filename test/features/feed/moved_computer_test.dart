@@ -5,6 +5,7 @@ import 'package:agentmux_mobile/features/discovery/qr_scan_screen.dart';
 import 'package:agentmux_mobile/features/feed/agent_feed_screen.dart';
 import 'package:agentmux_mobile/features/sysinfo/sysinfo_screen.dart';
 import 'package:agentmux_mobile/features/terminal/terminal_screen.dart';
+import 'package:agentmux_mobile/features/tower/tower_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,6 +58,19 @@ void main() {
       await s.unmount(tester);
     });
   }
+
+  testWidgets('Tower asks where the computer now is', (tester) async {
+    // Tower asks and is answered, unlike the screens above that hold a stream.
+    const notShared = FakeResponse(403, json: {'error': 'n'});
+    final s = PairedScreen(_adapter([notShared, notShared]));
+    await s.pump(tester, TowerScreen(pairing: s.pairing));
+    expect(s.adapter.requests.single.uri.host, s.paired.host);
+
+    await s.move(tester, _moved);
+
+    expect(s.adapter.requests.last.uri.host, _moved);
+    await s.unmount(tester);
+  });
 
   testWidgets('a message goes where the computer now is', (tester) async {
     final s = PairedScreen(_adapter([_open, _open, _refused]));

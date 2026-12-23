@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../shared/viewing_stopped_text.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
+import '../../core/viewer/paired_match.dart';
 import '../../core/viewer/pairing_service.dart';
 import '../../core/viewer/tower_snapshot.dart';
 import '../../core/viewer/viewer_client.dart';
@@ -158,9 +159,11 @@ class _TowerScreenState extends ConsumerState<TowerScreen> {
     final paired = widget.pairing.paired;
     _loading = true;
     _again = false;
+    // The computer may have moved since the screen opened.
+    final at = atSavedAddress(widget.pairing, ref.read(pairedHostsProvider));
     final client = ref.read(viewerClientFactoryProvider)(
-      host: widget.pairing.host,
-      port: widget.pairing.port,
+      host: at.host,
+      port: at.port,
       fingerprint: paired.fingerprint,
       token: paired.token,
     );
