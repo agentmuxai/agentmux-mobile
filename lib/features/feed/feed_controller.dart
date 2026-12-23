@@ -267,6 +267,7 @@ class FeedController extends ChangeNotifier {
       case FeedSnapshot():
         _transcript = Transcript(provider: event.provider)
           ..addFrames(event.lines);
+        _endCallsOfStoppedAgent();
         _gen = event.gen;
         _nextLine = event.nextLine;
         // No transcript yet: nothing to resume from.
@@ -302,7 +303,15 @@ class FeedController extends ChangeNotifier {
       case FeedStatus():
         _status = event;
         _statusAt = clock.now();
+        _endCallsOfStoppedAgent();
         _changed();
+    }
+  }
+
+  /// No call runs for an agent that is not in a turn.
+  void _endCallsOfStoppedAgent() {
+    if (const {'idle', 'stopped', 'error'}.contains(_status?.state)) {
+      _transcript?.cancelOrphanedCalls();
     }
   }
 

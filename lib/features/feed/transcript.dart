@@ -577,6 +577,8 @@ class Transcript {
     if (event is! Map) return;
     switch (event['type']) {
       case 'message_start':
+        // A reply only starts once the last one's calls have answered.
+        cancelOrphanedCalls();
         final message = event['message'];
         if (message is Map) {
           final id = message['id'];
@@ -650,6 +652,9 @@ class Transcript {
 
   void _system(Map f) {
     switch (f['subtype']) {
+      case 'init':
+        // A session that starts has no call of an earlier one still running.
+        cancelOrphanedCalls();
       case 'compact_boundary':
         _dropCompacting();
         final b = compactBoundary(f);
@@ -1056,6 +1061,18 @@ class Transcript {
   static bool _denied(String text) =>
       text.startsWith("The user doesn't want to proceed with this tool use") ||
       text.contains('Permission to use') && text.contains('has been denied');
+
+  /// The thread's own calls that never got a result: the agent went on, or
+  /// stopped, without them. A background agent's steps are not the thread's.
+  void cancelOrphanedCalls() {
+    for (final call in _items.whereType<ToolCallItem>()) {
+      if (call.state != ToolState.running) continue;
+      call.state = ToolState.cancelled;
+      for (final step in call.steps) {
+        if (step.state == ToolState.running) step.state = ToolState.cancelled;
+      }
+    }
+  }
 
   void _cancelRunning() {
     for (final tool in _tools.values) {
