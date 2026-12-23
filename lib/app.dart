@@ -19,6 +19,7 @@ import 'features/demo/demo_fleet_screen.dart';
 import 'core/viewer/paired_host.dart';
 import 'features/discovery/discovery_screen.dart';
 import 'core/discovery/host_tree.dart';
+import 'core/viewer/paired_hosts_repository.dart';
 import 'features/swarm/swarm_screen.dart';
 import 'features/sysinfo/sysinfo_screen.dart';
 import 'features/tower/tower_screen.dart';
@@ -326,6 +327,9 @@ class _PushLifecycle extends ConsumerStatefulWidget {
 class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   StreamSubscription<void>? _taps;
 
+  /// Saved computers that couldn't be read at start are read on coming back.
+  late final AppLifecycleListener _lifecycle;
+
   /// A tap on a notification (or a launch by one) waits here until the person
   /// is known: the router is rebuilt every time the sign-in state changes, so
   /// going to the history while it is still loading would be undone, and a
@@ -342,6 +346,9 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(ref.read(pairedHostsProvider.notifier).rereadIfUnread()),
+    );
     final platform = ref.read(pushPlatformProvider);
     _taps = platform.opened.listen((_) => _requestOpen());
     platform.takeLaunchOpen().then((opened) {
@@ -352,13 +359,14 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
   @override
   void dispose() {
     _taps?.cancel();
+    _lifecycle.dispose();
     super.dispose();
   }
 
   void _requestOpen() {
     final now = clock.now();
     final last = _lastRequestAt;
-    if (last != null && now.difference(last) < _sameTap) return;
+    if (last != null && now.difference(last) <= _sameTap) return;
     _lastRequestAt = now;
     _pendingOpen = true;
     _applyPendingOpen();
@@ -371,8 +379,17 @@ class _PushLifecycleState extends ConsumerState<_PushLifecycle> {
     _pendingOpen = false;
     // After the frame that carries the router built for this sign-in state.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.router.go('/notifications');
+      if (!mounted) return;
+      // Already there, the screen is kept as it is and reads nothing by
+      // itself; a tap is for a note it may not have yet.
+      if (widget.router.routeInformationProvider.value.uri.path == '/notifications') {
+        unawaited(ref.read(historyControllerProvider.notifier).refresh());
+      } else {
+        widget.router.go('/notifications');
+      }
     });
+    // A tap on an idle screen draws nothing by itself.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override

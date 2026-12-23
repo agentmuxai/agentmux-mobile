@@ -36,6 +36,10 @@ enum TerminalConnection {
 
   /// The computer's certificate is not the paired one; still being tried.
   certificateChanged,
+
+  /// The person at the computer stopped this device's viewing; it is asked
+  /// again, slowly, and comes back when they allow it.
+  stopped,
 }
 
 /// Keeps one terminal's live, read-only view: an xterm [Terminal] fed the
@@ -53,6 +57,9 @@ class TerminalFeedController extends ChangeNotifier {
   final TerminalSource source;
   final VoidCallback? onUnauthorized;
   final Random _random;
+
+  /// How often a computer that stopped this device's viewing is asked again.
+  static const stoppedRetry = Duration(seconds: 15);
 
   /// Lines kept above the screen.
   static const scrollback = 10000;
@@ -156,12 +163,15 @@ class TerminalFeedController extends ChangeNotifier {
     while (run == _run) {
       TerminalConnection? end;
       var refused = false;
+      var stopped = false;
       try {
         end = await _streamOnce(run);
       } on ViewerUnauthorized {
         end = TerminalConnection.unauthorized;
       } on ViewerNotFound {
         end = TerminalConnection.notFound;
+      } on ViewerStopped {
+        stopped = true;
       } on ViewerForbidden {
         end = TerminalConnection.notShared;
       } on FormatException {
@@ -180,10 +190,12 @@ class TerminalFeedController extends ChangeNotifier {
         if (end == TerminalConnection.unauthorized) onUnauthorized?.call();
         return;
       }
-      _set(refused
+      _set(stopped
+          ? TerminalConnection.stopped
+          : refused
           ? TerminalConnection.certificateChanged
           : TerminalConnection.reconnecting);
-      await _wait(fullJitterBackoff(_attempt++, _random));
+      await _wait(stopped ? stoppedRetry : fullJitterBackoff(_attempt++, _random));
     }
   }
 

@@ -33,6 +33,12 @@ enum AgentState {
 
   /// The process exited with an error.
   error,
+
+  /// The account is out of quota: it can't work until that resets.
+  limited,
+
+  /// The sign-in was refused: it can't work until someone signs in.
+  signedOut,
 }
 
 /// How long an agent has been in its state, without ever comparing this

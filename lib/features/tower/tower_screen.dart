@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../shared/viewing_stopped_text.dart';
 import '../../core/viewer/paired_host.dart';
 import '../../core/viewer/paired_hosts_repository.dart';
 import '../../core/viewer/pairing_service.dart';
@@ -24,6 +25,10 @@ class TowerNow extends TowerSummary {
 }
 
 /// The computer doesn't share its processes (403).
+class TowerStopped extends TowerSummary {
+  const TowerStopped();
+}
+
 class TowerNotShared extends TowerSummary {
   const TowerNotShared();
 }
@@ -63,6 +68,8 @@ final channelTowerProvider = FutureProvider.autoDispose.family<TowerSummary, Pan
   );
   try {
     return TowerNow(await client.procs());
+  } on ViewerStopped {
+    return const TowerStopped();
   } on ViewerForbidden {
     return const TowerNotShared();
   } on ViewerNotFound {
@@ -84,6 +91,7 @@ String towerSummaryText(TowerSummary? s) => switch (s) {
           return n == null ? '' : '$n ${n == 1 ? 'process' : 'processes'}';
         }(),
       TowerNotShared() => 'Not shared',
+      TowerStopped() => 'Viewing stopped',
       TowerTooOld() => 'Needs a newer AgentMux',
       TowerUnreachable() => "Can't reach it",
       TowerUnpaired() => 'Pair again',
@@ -159,6 +167,8 @@ class _TowerScreenState extends ConsumerState<TowerScreen> {
     TowerSummary next;
     try {
       next = TowerNow(await client.procs(filter: _filterBox.text.trim()));
+    } on ViewerStopped {
+      next = const TowerStopped();
     } on ViewerForbidden {
       next = const TowerNotShared();
     } on ViewerNotFound {
@@ -209,6 +219,7 @@ class _TowerScreenState extends ConsumerState<TowerScreen> {
       )),
       body: ContentWidth(child: switch (state) {
         null => const Center(child: CircularProgressIndicator()),
+        TowerStopped() => const _Message('$viewingStoppedTitle.\n\n$viewingStoppedDetail'),
         TowerNotShared() => const _Message(
             "This computer doesn't share its processes.\n\n"
             'On the computer, turn on "$towerShareSetting" in Tower\'s menu.',

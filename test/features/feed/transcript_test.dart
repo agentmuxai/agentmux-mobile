@@ -278,8 +278,8 @@ void main() {
         truncated('{"x"', 80000),
       ]);
     expect(t.items.map((i) => i.runtimeType),
-        [PlainTextItem, PlainTextItem, TruncatedItem]);
-    expect((t.items[0] as PlainTextItem).text, 'Done.');
+        [AssistantTextItem, PlainTextItem, TruncatedItem]);
+    expect((t.items[0] as AssistantTextItem).text, 'Done.');
     expect((t.items[1] as PlainTextItem).text, 'a raw line');
   });
 

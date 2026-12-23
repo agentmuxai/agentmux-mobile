@@ -109,6 +109,40 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('a second tap, or coming back to the app, reads the notes again', (tester) async {
+    final app = _App()..api.inbox = [inboxItem('a', 1000)];
+    await app.pump(tester);
+    await _settle(tester);
+    app.platform.taps.add(null);
+    await _settle(tester);
+    int shown() => ProviderScope.containerOf(tester.element(find.byType(HistoryScreen)))
+        .read(historyControllerProvider)
+        .entries
+        .length;
+    expect(shown(), 1);
+
+    app.api.inbox = [inboxItem('b', 2000), inboxItem('a', 1000)];
+    await tester.pump(const Duration(seconds: 4));
+    app.platform.taps.add(null);
+    await _settle(tester);
+    expect(shown(), 2);
+
+    app.api.inbox = [inboxItem('a', 1000)];
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await _settle(tester);
+    expect(shown(), 1);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('with no tap the app does not go to the history', (tester) async {
     final app = _App();
     await app.pump(tester);

@@ -55,6 +55,16 @@ class PairedHostsRepository {
   }
 }
 
+/// The stored pairings could not be read, so nothing was written over them.
+class PairingsUnreadable implements Exception {
+  const PairingsUnreadable();
+}
+
+/// The pairing holds until the app is closed: it could not be written down.
+class PairingNotSaved implements Exception {
+  const PairingNotSaved();
+}
+
 /// The platform keystore; overridden in tests.
 final secureStoreProvider = Provider<SecureStore>((_) => FlutterSecureStore());
 
@@ -73,6 +83,11 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
   /// Completes once the stored list has been read (or failed to be).
   late Future<void> ready;
 
+  /// The stored list could not be read. Nothing is written until it has been:
+  /// a save would replace it with only what this run knows.
+  bool _unread = false;
+  Future<void>? _rereading;
+
   /// Writes run one after another, in the order the changes were made.
   Future<void> _writes = Future.value();
 
@@ -87,30 +102,52 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
   Future<void> _load() async {
     try {
       final hosts = await _repo.load();
+      _unread = false;
       if (hosts.isNotEmpty) state = hosts;
     } catch (e, st) {
-      // No keystore (a unit test without a binding) or a broken one: the
-      // device simply has no pairings this session.
+      // No keystore (a unit test without a binding) or one not ready yet: no
+      // pairings show until it can be read.
+      _unread = true;
       AppLogger.log('Could not read paired hosts',
           name: 'PairedHosts', error: e, stackTrace: st);
     }
   }
 
+  /// Reads the stored list again if it couldn't be read before, e.g. when the
+  /// app comes back: a key store can be unready at start.
+  Future<void> rereadIfUnread() async {
+    await ready;
+    if (_unread) await (_rereading ??= _load().whenComplete(() => _rereading = null));
+  }
+
+  /// Removes the stored list without reading it, for a list that never reads.
+  /// Throws when it can't be removed.
+  Future<void> forgetAll() async {
+    await ready;
+    await _writes;
+    await _repo.save(const []);
+    _unread = false;
+    state = const [];
+  }
+
   /// Stores [host], replacing any earlier pairing with the same channel of
-  /// the same install.
-  Future<void> add(PairedHost host) => _mutate(
-        (list) {
-          // The pairing this one replaces had a key of its own.
-          for (final h in list) {
-            if (h.sameTarget(host) && h.id != host.id) _deleteKey(h.id);
-          }
-          return [
-            for (final h in list)
-              if (!h.sameTarget(host)) h,
-            host,
-          ];
-        },
-      );
+  /// the same install. Throws [PairingsUnreadable] or [PairingNotSaved].
+  Future<void> add(PairedHost host) async {
+    final replaced = <String>[];
+    final saved = await _mutate((list) {
+      replaced.addAll([for (final h in list) if (h.sameTarget(host) && h.id != host.id) h.id]);
+      return [
+        for (final h in list)
+          if (!h.sameTarget(host)) h,
+        host,
+      ];
+    });
+    if (saved == null) throw const PairingsUnreadable();
+    if (!saved) throw const PairingNotSaved();
+    // The pairings this one replaces had keys of their own. Not before the
+    // save: the stored list names them until then.
+    replaced.forEach(_deleteKey);
+  }
 
   /// Unpair: forgets the record on this device. (The grant on the computer
   /// stays until revoked there.)
@@ -138,20 +175,26 @@ class PairedHostsNotifier extends Notifier<List<PairedHost>> {
               h.id == id ? h.copyWith(host: host, port: port) : h,
           ]);
 
-  Future<void> _mutate(
+  /// Whether the change was written; null when it was not made at all, the
+  /// stored list being still unreadable.
+  Future<bool?> _mutate(
     List<PairedHost> Function(List<PairedHost>) change,
   ) async {
-    await ready;
+    await rereadIfUnread();
+    if (_unread) return null;
     final next = List<PairedHost>.unmodifiable(change(state));
     state = next;
     // A failed write is logged, not thrown: the change already holds for
     // this session, and the next change writes the whole list again.
+    var saved = true;
     _writes = _writes
         .then((_) => _repo.save(next))
         .catchError((Object e, StackTrace st) {
+      saved = false;
       AppLogger.log('Could not save paired hosts',
           name: 'PairedHosts', error: e, stackTrace: st);
     });
     await _writes;
+    return saved;
   }
 }

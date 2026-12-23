@@ -33,6 +33,10 @@ enum FeedConnection {
 
   /// The agent is unknown on the computer or hidden from paired devices.
   notFound,
+
+  /// The person at the computer stopped this device's viewing; it is asked
+  /// again, slowly, and comes back when they allow it.
+  stopped,
 }
 
 /// Keeps one agent's live feed (`SPEC_AGENT_STATUS_AND_LIVE_PANE_FEED_2026_10_07.md`
@@ -58,6 +62,18 @@ class FeedController extends ChangeNotifier {
 
   /// A stream that stayed up this long resets the backoff.
   static const stableAfter = Duration(seconds: 30);
+
+  /// How many "not found" answers in a row a feed that was live takes before
+  /// it says the agent can't be watched.
+  static const missingAllowed = 5;
+
+  /// How often a computer that stopped this device's viewing is asked again.
+  static const stoppedRetry = Duration(seconds: 15);
+
+  /// Whether this feed has been live: a 404 after that is a computer whose
+  /// AgentMux restarted and has not listed the agent yet, so it is asked again.
+  bool _wasLive = false;
+  int _missing = 0;
 
   FeedConnection _connection = FeedConnection.connecting;
   FeedConnection get connection => _connection;
@@ -127,7 +143,7 @@ class FeedController extends ChangeNotifier {
 
   bool get _terminal =>
       _connection == FeedConnection.unauthorized ||
-      _connection == FeedConnection.notFound;
+      (_connection == FeedConnection.notFound && !_wasLive);
 
   @override
   void dispose() {
@@ -173,6 +189,8 @@ class FeedController extends ChangeNotifier {
   Future<void> _loop(int run) async {
     while (run == _run) {
       var refused = false;
+      var missing = false;
+      var stopped = false;
       try {
         await _streamOnce(run);
       } on ViewerUnauthorized {
@@ -183,9 +201,14 @@ class FeedController extends ChangeNotifier {
         return;
       } on ViewerNotFound {
         if (run != _run) return;
-        _run++;
-        _set(FeedConnection.notFound);
-        return;
+        if (!_wasLive) {
+          _run++;
+          _set(FeedConnection.notFound);
+          return;
+        }
+        missing = ++_missing >= missingAllowed;
+      } on ViewerStopped {
+        stopped = true;
       } on FormatException {
         // An event the parser refuses (one line past its size limit).
         // Resuming from the same place would be sent the same event again,
@@ -196,10 +219,14 @@ class FeedController extends ChangeNotifier {
         refused = isCertificateRefusal(e);
       }
       if (run != _run) return;
-      _set(refused
+      _set(stopped
+          ? FeedConnection.stopped
+          : refused
           ? FeedConnection.certificateChanged
+          : missing
+          ? FeedConnection.notFound
           : FeedConnection.reconnecting);
-      await _wait(fullJitterBackoff(_attempt++, _random));
+      await _wait(stopped ? stoppedRetry : fullJitterBackoff(_attempt++, _random));
     }
   }
 
@@ -211,6 +238,8 @@ class FeedController extends ChangeNotifier {
       (event) {
         if (run != _run) return;
         connectedAt ??= clock.now();
+        _wasLive = true;
+        _missing = 0;
         _set(FeedConnection.live);
         if (event != null) _apply(event, done);
       },

@@ -107,6 +107,9 @@ class RouteAdapter implements HttpClientAdapter {
   final List<String>? log;
   final requests = <FakeRequest>[];
 
+  /// While set, a request is recorded and its answer waits for this.
+  Future<void>? held;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -121,6 +124,7 @@ class RouteAdapter implements HttpClientAdapter {
     }
     requests.add(FakeRequest(options.method, options.uri, utf8.decode(bytes)));
     log?.add('${options.method} ${options.uri.path}');
+    await held;
     final answer = routes[options.uri.path] ?? const FakeAnswer(404);
     if (answer.offline) {
       throw DioException.connectionError(

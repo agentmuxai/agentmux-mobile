@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agentmux_mobile/features/agent_detail/agent_detail_screen.dart';
 import 'package:agentmux_mobile/features/injection/injection_sheet.dart';
 import 'package:flutter/material.dart';
@@ -158,6 +160,39 @@ void main() {
     final keys = sent().map((b) => b['idempotency_key']).toList();
     expect(keys[0], isNotNull);
     expect(keys[1], isNot(keys[0]));
+  });
+
+  testWidgets('a send that fails after the sheet is closed says so, and keeps '
+      'the text and its key', (tester) async {
+    await pump(tester, const FakeAnswer.offline());
+    await open(tester);
+    await type(tester, 'deploy it');
+    final answer = Completer<void>();
+    cloud.adapter.held = answer.future;
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(InjectionSheet), findsNothing);
+
+    cloud.adapter.held = null;
+    answer.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Didn't send to loap"), findsOneWidget);
+    await wait(tester);
+
+    await open(tester);
+    expect(find.text('deploy it'), findsOneWidget);
+    cloud.adapter.routes[_inject] = _queued();
+    await send(tester);
+    await wait(tester);
+    final keys = sent().map((b) => b['idempotency_key']).toList();
+    expect(keys, hasLength(2));
+    expect(keys[1], keys[0]);
+
+    await open(tester);
+    expect(find.text('deploy it'), findsNothing, reason: 'it has been sent');
   });
 
   testWidgets('a used-up allowance shows no figures of the app\'s own', (

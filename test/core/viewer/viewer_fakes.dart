@@ -20,12 +20,25 @@ class InMemorySecureStore implements SecureStore {
   String? holdKey;
   Completer<void>? holdWrite;
 
+  /// How many reads still fail, as a key store that is not ready does.
+  var failReads = 0;
+
+  /// Every write fails.
+  var failWrites = false;
+
   @override
-  Future<String?> read(String key) async => values[key];
+  Future<String?> read(String key) async {
+    if (failReads > 0) {
+      failReads--;
+      throw StateError('the key store is not ready');
+    }
+    return values[key];
+  }
 
   @override
   Future<void> write(String key, String value) async {
     if (key == holdKey) await holdWrite?.future;
+    if (failWrites) throw StateError('the key store is full');
     writes++;
     values[key] = value;
   }

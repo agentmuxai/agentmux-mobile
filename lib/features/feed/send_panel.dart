@@ -13,6 +13,21 @@ import 'send_controller.dart';
 /// is `<pairing id>/<agent>`.
 final feedDraftsProvider = Provider<Map<String, String>>((_) => {});
 
+/// What each agent was sent and has not shown yet, under the same key as its
+/// draft, for as long as the app runs.
+final feedOutboxProvider = Provider<Map<String, Outbox>>((_) => {});
+
+/// Moves what [kept] holds for the pairing [from] to the pairing [to], for
+/// every agent of that computer. Keys are `<pairing id>/<agent>`.
+void moveToPairing<T>(Map<String, T> kept, String from, String to) {
+  if (from == to) return;
+  for (final key in [...kept.keys]) {
+    if (key.startsWith('$from/')) {
+      kept['$to${key.substring(from.length)}'] = kept.remove(key) as T;
+    }
+  }
+}
+
 /// The words that say why a computer takes no messages from this device,
 /// for the menu's "Send a message…"; null when it does (or has not said yet).
 String? sendGrantText(SendGrant? grant) => switch (grant) {
@@ -103,18 +118,26 @@ class _SendPanelState extends ConsumerState<SendPanel> {
     return ListenableBuilder(
       listenable: Listenable.merge([controller, _text]),
       builder: (context, _) {
-        return Column(
+        final rows = [
+          for (final m in controller.messages)
+            _SentRow(
+              message: m,
+              onRetry: () => controller.retry(m.id),
+              onDiscard: () => controller.discard(m.id),
+            ),
+        ];
+        final box = controller.grant == SendGrant.allowed;
+        final panel = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final m in controller.messages)
-              _SentRow(
-                message: m,
-                onRetry: () => controller.retry(m.id),
-                onDiscard: () => controller.discard(m.id),
-              ),
-            if (controller.grant == SendGrant.allowed) _composer(context),
-          ],
+          children: [...rows, if (box) _composer(context)],
+        );
+        // The message box keeps clear of the system's buttons by itself; rows
+        // with no box under them must too.
+        if (box || rows.isEmpty) return panel;
+        return ColoredBox(
+          color: context.feed.blockSolid,
+          child: SafeArea(top: false, child: panel),
         );
       },
     );

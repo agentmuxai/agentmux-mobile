@@ -56,6 +56,8 @@ AgentState? parseAgentState(Object? value) => switch (value) {
       'idle' => AgentState.idle,
       'stopped' => AgentState.stopped,
       'error' => AgentState.error,
+      'limited' => AgentState.limited,
+      'signed_out' => AgentState.signedOut,
       _ => null,
     };
 

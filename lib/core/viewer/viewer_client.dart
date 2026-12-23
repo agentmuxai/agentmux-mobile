@@ -9,6 +9,7 @@ import '../discovery/models/lan_instance.dart';
 import '../discovery/peer_fields.dart';
 import '../fleet/sse.dart';
 import 'feed_events.dart';
+import 'paired_host.dart';
 import 'pinned_tls.dart';
 import 'send_signature.dart';
 import 'sysinfo_events.dart';
@@ -52,6 +53,12 @@ class ViewerStopped extends ViewerForbidden {
 
 /// Why pairing failed, each with what the user can do about it.
 enum PairingFailure {
+  /// This phone could not read what it has saved, so it saved nothing.
+  savedUnreadable,
+
+  /// Paired for this run only: it could not be written down.
+  notSaved,
+
   /// `401`: the code expired, was used, or was mistyped.
   codeRejected,
 
@@ -70,10 +77,20 @@ enum PairingFailure {
 }
 
 class PairingException implements Exception {
-  const PairingException(this.failure);
+  const PairingException(this.failure, {this.paired});
   final PairingFailure failure;
 
+  /// The pairing that was made all the same: it holds until the app closes.
+  final PairedHost? paired;
+
   String get message => switch (failure) {
+        PairingFailure.savedUnreadable =>
+          'This phone could not read its saved computers, so nothing was '
+              'changed. Close the app, open it and scan a new code. If it '
+              'keeps happening, forget the saved computers.',
+        PairingFailure.notSaved =>
+          'Paired, but this phone could not save it: it will be gone when the '
+              'app is closed.',
         PairingFailure.codeRejected =>
           'That code has expired or was already used. Show a new code on the '
               'computer and scan it again.',
@@ -497,6 +514,24 @@ class ViewerClient {
   static bool _saysStopped(Object? body) =>
       body is Map && body['reason'] == 'stopped_by_host';
 
+  /// [_mapped] for a request that asked for a stream: a refusal's body is
+  /// still unread, and only it says why a 403 was given.
+  static Future<Object> _mappedStreamed(DioException e) async {
+    final body = e.response?.data;
+    if (e.response?.statusCode != 403 || body is! ResponseBody) return _mapped(e);
+    try {
+      final bytes = await body.stream
+          .expand((chunk) => chunk)
+          .take(4096)
+          .toList()
+          .timeout(const Duration(seconds: 5));
+      if (_saysStopped(jsonDecode(utf8.decode(bytes)))) return const ViewerStopped();
+    } on Object {
+      // A body that can't be read says nothing more than the 403 did.
+    }
+    return const ViewerForbidden();
+  }
+
   /// Opens one agent's feed. Emits `null` once the server accepted the
   /// stream and again for every chunk received (heartbeats included: proof
   /// of life), and each [FeedEvent]. Errors with [ViewerUnauthorized],
@@ -605,8 +640,9 @@ class ViewerClient {
                 cancelOnError: true,
               );
         } on DioException catch (e, st) {
+          final error = await _mappedStreamed(e);
           if (!out.isClosed) {
-            out.addError(_mapped(e), st);
+            out.addError(error, st);
             await out.close();
           }
         } catch (e, st) {

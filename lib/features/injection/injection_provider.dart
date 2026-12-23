@@ -44,12 +44,16 @@ class InjectionState {
 typedef InjectionKey = ({int session, String targetAgent});
 
 /// One send sheet's state. It goes when the sheet closes, so the next one
-/// starts empty.
+/// starts empty, unless a send is on its way or did not go: that text stays,
+/// with its key, until it has been sent.
 class InjectionNotifier
     extends AutoDisposeFamilyNotifier<InjectionState, InjectionKey> {
   /// The key of the message being tried, and the text and priority it is for.
   String? _key;
   (String, String)? _keyFor;
+
+  /// Holds this state while there is a send that has not gone.
+  KeepAliveLink? _unsent;
 
   String _keyOf(String message, String priority) {
     if (_keyFor != (message, priority)) {
@@ -74,8 +78,9 @@ class InjectionNotifier
     if (msg.isEmpty) return;
 
     state = state.copyWith(submitting: true, error: null);
-    // A send outlives a sheet closed while it is on its way.
-    final alive = ref.keepAlive();
+    // A send outlives a sheet closed while it is on its way, and one that
+    // fails keeps its text for the next sheet.
+    _unsent ??= ref.keepAlive();
 
     try {
       final auth = ref.read(authRepositoryProvider);
@@ -92,6 +97,8 @@ class InjectionNotifier
           );
       _keyFor = null;
       state = state.copyWith(submitting: false, sent: injection, message: '');
+      _unsent?.close();
+      _unsent = null;
     } on DioException catch (e) {
       // A refusal for lack of allowance comes with its own words.
       final refusal = CloudRefusal.fromResponse(
@@ -104,8 +111,6 @@ class InjectionNotifier
       );
     } catch (e) {
       state = state.copyWith(submitting: false, error: e.toString());
-    } finally {
-      alive.close();
     }
   }
 }

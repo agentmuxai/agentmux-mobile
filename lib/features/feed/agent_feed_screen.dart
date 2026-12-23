@@ -20,6 +20,7 @@ import '../../shared/widgets/adaptive.dart';
 import '../../shared/widgets/agent_state_chip.dart';
 import '../../shared/widgets/tag_chip.dart';
 import '../discovery/qr_scan_screen.dart';
+import '../../shared/viewing_stopped_text.dart';
 import 'feed_controller.dart';
 import 'send_controller.dart';
 import 'send_panel.dart';
@@ -97,11 +98,13 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
   SendController? _send;
 
   late final Map<String, String> _drafts;
+  late final Map<String, Outbox> _outboxes;
 
   @override
   void initState() {
     super.initState();
     _drafts = ref.read(feedDraftsProvider);
+    _outboxes = ref.read(feedOutboxProvider);
     _lifecycle = AppLifecycleListener(
       onPause: () => _feed?.pause(),
       onResume: () => _feed?.resume(),
@@ -140,6 +143,7 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
       onUnauthorized: () => unawaited(
         ref.read(pairedHostsProvider.notifier).markInvalid(paired.id),
       ),
+      outbox: _outboxes.putIfAbsent(_draftKey(paired), Outbox.new),
     );
     _send!.addListener(_onSend);
     unawaited(_send!.checkGrant());
@@ -169,23 +173,7 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
 
   String _draftKey(PairedHost paired) => '${paired.id}/${widget.agent.name}';
 
-  /// The controller going away holds the failed messages: their text goes back
-  /// to the box, before what was typed since.
-  void _keepFailed(SendController send) {
-    final failed = [
-      for (final m in send.messages)
-        if (m.state == SentState.failed) m.text,
-    ];
-    if (failed.isEmpty) return;
-    final typed = _drafts.remove(_draftKey(send.pairing.paired));
-    _drafts[_draftKey(_pairing.paired)] = [
-      ...failed,
-      if (typed != null && typed.isNotEmpty) typed,
-    ].join('\n');
-  }
-
   void _disconnect() {
-    if (_send case final send?) _keepFailed(send);
     _send?.dispose();
     _send = null;
     _feed
@@ -331,6 +319,10 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
     final paired = await showQrScanScreen(context);
     if (!mounted || paired == null) return;
     if (!paired.sameTarget(_pairing.paired)) return;
+    // Paired again, the computer has a new id here: what was sent or typed
+    // under the old one comes along.
+    moveToPairing(_outboxes, _pairing.paired.id, paired.id);
+    moveToPairing(_drafts, _pairing.paired.id, paired.id);
     setState(() {
       _pairing = PairingMatch(paired: paired, host: paired.host, port: paired.port);
     });
@@ -494,6 +486,12 @@ class _AgentFeedScreenState extends ConsumerState<AgentFeedScreen> {
           detail: 'It no longer exists on the computer, or it is hidden from '
               'paired devices.',
         );
+      case FeedConnection.stopped:
+        return const _Message(
+          icon: Icons.visibility_off_outlined,
+          title: viewingStoppedTitle,
+          detail: viewingStoppedDetail,
+        );
       case FeedConnection.connecting ||
             FeedConnection.live ||
             FeedConnection.reconnecting ||
@@ -616,7 +614,8 @@ class ConnectionIndicator extends StatelessWidget {
       FeedConnection.paused => ('Paused', context.palette.textSecondary),
       FeedConnection.unauthorized ||
       FeedConnection.certificateChanged ||
-      FeedConnection.notFound =>
+      FeedConnection.notFound ||
+      FeedConnection.stopped =>
         null,
     };
     if (shown == null) return const SizedBox.shrink();

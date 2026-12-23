@@ -3,6 +3,13 @@ import 'package:agentmux_mobile/core/discovery/mdns_scanner.dart';
 
 void main() {
   group('MdnsScanner.parseTxt', () {
+    test('the port of the computer\'s viewer, when it is announced', () {
+      expect(MdnsScanner.parseTxt('auth_key=k\nviewer_port=29811').viewerPort, 29811);
+      for (final bad in ['', '0', '70000', 'x', '-1']) {
+        expect(MdnsScanner.parseTxt('viewer_port=$bad').viewerPort, isNull, reason: bad);
+      }
+    });
+
     test('reads os and install_id next to the existing fields', () {
       final txt = MdnsScanner.parseTxt([
         'auth_key=lan-a',

@@ -254,6 +254,21 @@ void main() {
       );
     });
 
+    // A feed asks for a stream, so the refusal's words arrive unread.
+    test('a feed refused with stopped_by_host is ViewerStopped', () async {
+      FakeAdapter refusing(Object body) => FakeAdapter([FakeResponse(403, json: body)]);
+      final stopped = {'error': 'stopped', 'reason': 'stopped_by_host'};
+      await expectLater(_client(refusing(stopped)).feed('AgentA'), emitsError(isA<ViewerStopped>()));
+      await expectLater(_client(refusing(stopped)).terminalFeed('b1'), emitsError(isA<ViewerStopped>()));
+      await expectLater(_client(refusing(stopped)).sysinfoFeed(), emitsError(isA<ViewerStopped>()));
+      for (final other in <Object>[{'error': 'terminals are not shared'}, 'no', <int>[]]) {
+        await expectLater(
+          _client(refusing(other)).terminalFeed('b1'),
+          emitsError(allOf(isA<ViewerForbidden>(), isNot(isA<ViewerStopped>()))),
+        );
+      }
+    });
+
     test('401 is ViewerUnauthorized, 404 ViewerNotFound', () async {
       await expectLater(
         _client(FakeAdapter([const FakeResponse(401, chunks: [])]))

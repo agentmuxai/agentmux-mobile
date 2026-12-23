@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:agentmux_mobile/core/demo/demo_data.dart';
 import 'package:agentmux_mobile/core/discovery/host_tree.dart';
 import 'package:agentmux_mobile/core/discovery/models/lan_instance.dart';
+import 'package:agentmux_mobile/core/fleet/channel_session.dart';
 import 'package:agentmux_mobile/core/fleet/cloud_instance_source.dart';
 import 'package:agentmux_mobile/core/fleet/fleet_store.dart';
 import 'package:agentmux_mobile/core/viewer/paired_host.dart';
@@ -31,6 +32,7 @@ FleetEntry _entry({
   ChannelRoute route = ChannelRoute.lan,
   String? installId,
   Presence presence = Presence.live,
+  ChannelError? error,
   List<LanAgent> agents = const [
     LanAgent(name: 'Camper', kind: AgentKind.host),
     LanAgent(name: 'AgentX', kind: AgentKind.container),
@@ -52,6 +54,7 @@ FleetEntry _entry({
       ),
       route: route,
       presence: presence,
+      error: error,
     );
 
 Widget _app(Widget child) => MaterialApp(
@@ -115,6 +118,27 @@ void main() {
       find.descendant(of: lark, matching: find.byType(TagChip)),
       findsNothing,
     );
+  });
+
+  testWidgets('a channel that can not be read shows no agent as counting', (
+    tester,
+  ) async {
+    final agent = LanAgent(
+      name: 'Camper',
+      state: AgentState.working,
+      stateSince: StateSince(
+        elapsedAtReceipt: const Duration(minutes: 3),
+        receivedAt: clock.now(),
+      ),
+    );
+    for (final (error, label) in [
+      (null, 'working 3m'),
+      (ChannelError.viewingStopped, 'working'),
+    ]) {
+      final host = buildHostTrees([_entry(error: error, agents: [agent])]).single;
+      await _pump(tester, _app(HostCard(host: host)));
+      expect(find.text(label), findsOneWidget, reason: '$error');
+    }
   });
 
   testWidgets('an unknown platform shows no platform tag', (tester) async {

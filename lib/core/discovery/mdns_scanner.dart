@@ -205,6 +205,7 @@ class MdnsScanner implements LanScanner {
     String? channel;
     String? os;
     String? installId;
+    int? viewerPort;
     for (final (rawKey, rawValue) in pairs) {
       final k = rawKey.trim();
       final v = rawValue.trim();
@@ -223,6 +224,8 @@ class MdnsScanner implements LanScanner {
           os = parseOs(v);
         case 'install_id':
           installId = parseInstallId(v);
+        case 'viewer_port':
+          viewerPort = parsePort(int.tryParse(v));
       }
     }
     return (
@@ -233,6 +236,7 @@ class MdnsScanner implements LanScanner {
       channel: channel,
       os: os,
       installId: installId,
+      viewerPort: viewerPort,
     );
   }
 }

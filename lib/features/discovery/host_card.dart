@@ -575,18 +575,21 @@ class AgentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lastSeen = agent.lastSeen;
+    // Sightings can keep a channel live while its agents can't be read (its
+    // viewing stopped): what is shown is then the last that was read.
+    final current = channel.presence == Presence.live && channel.error == null;
     // A full-key connection reports each agent's last-seen time. A LAN one
     // reports names only, and those names are the agents its channel has
     // registered as reachable, so they are as current as the channel.
     final isActive = lastSeen != null
         ? _isRecent(lastSeen)
-        : channel.presence == Presence.live;
+        : current;
     final kind = agent.kind;
     // After HOST / SANDBOX, what the agent is doing (spec 6.3). Rows keep
     // their order whatever the state.
     final state = AgentStateChip.forAgent(
       agent,
-      live: channel.presence == Presence.live,
+      live: current,
     );
 
     return ListTile(
