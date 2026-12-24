@@ -1,6 +1,21 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
 import 'device_key_store.dart';
+
+/// The phone's model as its system names it ("Pixel 9", "iPhone15,2"), or null
+/// where there is none to ask.
+Future<String?> platformDeviceModel([
+  MethodChannel channel = const MethodChannel(PlatformDeviceKeyStore.channelName),
+]) async {
+  if (!Platform.isAndroid && !Platform.isIOS) return null;
+  try {
+    return await channel.invokeMethod<String>('model');
+  } on Object {
+    return null;
+  }
+}
 
 /// The Android Keystore and the iOS Secure Enclave (or keychain), through the
 /// app's own platform channel (`DeviceKeyChannel.kt`, and `DeviceKeys` in
