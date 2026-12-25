@@ -18,7 +18,14 @@ const signInRefusedText = "That account can't sign in to MuxBus.";
 const signInStateMismatchText =
     "This sign-in couldn't be checked, so it was stopped. Try again.";
 const signInFailedText = 'Sign-in failed. Try again.';
+const signInAccountsLinkedText =
+    'Your accounts are now linked. Sign in once more.';
 const signInEndedText = 'Your sign-in ended. Sign in again.';
+
+final _linkedJustNow = RegExp(
+  'Already found an entry for username',
+  caseSensitive: false,
+);
 
 /// What the sign-in page says about [error]; null when it says nothing
 /// (the person cancelled).
@@ -28,6 +35,12 @@ String? signInErrorText(Object error) {
   if (error is AuthNetworkError) return signInNetworkErrorText;
   if (error is AuthStateMismatch) return signInStateMismatchText;
   if (error is AuthCallbackError) {
+    // The one request that links a Google or Apple sign-in to the account the
+    // person already had fails; its text reads like a clash, and the next
+    // sign-in works.
+    if (_linkedJustNow.hasMatch(error.description ?? '')) {
+      return signInAccountsLinkedText;
+    }
     final detail = readableAuthErrorDescription(error.description);
     if (error.accountRefused) {
       return detail == null ? signInRefusedText : '$signInRefusedText\n$detail';

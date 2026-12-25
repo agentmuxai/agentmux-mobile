@@ -210,6 +210,22 @@ void main() {
     expect(signInErrorText(StateError('x')), signInFailedText);
   });
 
+  // The sign-in service fails the one request in which it links a Google or
+  // Apple sign-in to the account the person already had.
+  testWidgets('signInErrorText: the sign-in that links two accounts', (
+    tester,
+  ) async {
+    expect(
+      signInErrorText(
+        AuthCallbackError(
+          'invalid_request',
+          'Already found an entry for username google_104857600000000000000. ',
+        ),
+      ),
+      'Your accounts are now linked. Sign in once more.',
+    );
+  });
+
   testWidgets('fits a 320 dp screen at large text', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
