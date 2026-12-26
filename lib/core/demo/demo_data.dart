@@ -1,4 +1,4 @@
-// Static sample data for demo mode (see docs/specs/APP_STORE_SUBMISSION_READINESS.md).
+// Static sample data for demo mode.
 //
 // This exists so anyone opening the app without a LAN AgentMux instance or a
 // real Cognito account — most notably an App Store reviewer — can still see

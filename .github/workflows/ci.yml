@@ -58,7 +58,7 @@ jobs:
       # existing in this repo (PrivacyInfo.xcprivacy, LaunchScreen.storyboard)
       # — this CI job runs on ubuntu-latest and has never invoked Xcode, so
       # those files had literally never been parsed by anything, CI or
-      # otherwise, until this fix (see docs/specs/APP_STORE_SUBMISSION_READINESS.md).
+      # otherwise, until this fix.
       - name: Validate platform manifests are well-formed XML
         run: |
           python3 - <<'PY'
@@ -87,9 +87,7 @@ jobs:
       # `pbxproj` (PyPI) implements that grammar in pure Python, so this
       # catches gross corruption (unbalanced braces, broken references)
       # without needing a Mac. It is NOT a substitute for an actual Xcode
-      # build — see docs/specs/APP_STORE_SUBMISSION_READINESS.md for what
-      # that step still needs to verify (Privacy Report generation, actual
-      # compilation) once real Apple credentials/a Mac runner are available.
+      # build: compiling and the Privacy Report still need a Mac runner.
       - name: Validate ios/Runner.xcodeproj/project.pbxproj parses
         run: |
           # ubuntu-latest (24.04) marks its system Python as PEP 668
