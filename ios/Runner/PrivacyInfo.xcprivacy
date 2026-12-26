@@ -11,8 +11,7 @@
   automatically at archive time. This has not been verified against Xcode's
   generated Privacy Report — that step requires a real Mac (this repo was
   authored on Windows) and should happen as part of the first `flutter build
-  ipa` dry run, before relying on this file being the complete picture. See
-  docs/specs/APP_STORE_SUBMISSION_READINESS.md.
+  ipa` dry run, before relying on this file being the complete picture.
 -->
 <plist version="1.0">
 <dict>

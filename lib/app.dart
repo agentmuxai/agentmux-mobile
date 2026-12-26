@@ -70,9 +70,8 @@ GoRouter _buildRouter(AsyncValue<AuthStatus> authState) {
       ),
 
       // ── Demo mode: static sample data, no network call, no auth ────────
-      // See docs/specs/APP_STORE_SUBMISSION_READINESS.md — this is the
-      // reviewer-testability path for anyone without a LAN instance or a
-      // real Cognito account.
+      // The way to see the app for anyone without a LAN instance or a real
+      // account, such as a store reviewer.
       GoRoute(
         path: '/demo',
         builder: (_, __) => const DemoFleetScreen(),

@@ -36,7 +36,7 @@ class _ManualAddSheetState extends ConsumerState<ManualAddSheet> {
     // Parse host:port
     final lastColon = raw.lastIndexOf(':');
     if (lastColon < 0) {
-      setState(() => _error = 'Enter address as host:port (e.g. 10.0.2.2:59151).');
+      setState(() => _error = 'Enter address as host:port (e.g. 192.0.2.10:59151).');
       return;
     }
     final host = raw.substring(0, lastColon);
@@ -103,7 +103,7 @@ class _ManualAddSheetState extends ConsumerState<ManualAddSheet> {
             style: TextStyle(color: context.palette.textPrimary, fontSize: 14),
             decoration: const InputDecoration(
               labelText: 'Address',
-              hintText: 'host:port  (e.g. 10.0.2.2:59151)',
+              hintText: 'host:port  (e.g. 192.0.2.10:59151)',
             ),
           ),
           const SizedBox(height: 12),

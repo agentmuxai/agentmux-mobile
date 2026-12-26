@@ -11,8 +11,7 @@ import '../../shared/widgets/status_badge.dart';
 import '../discovery/host_card.dart';
 
 /// A static, no-network preview of what the agent list looks like with a
-/// real fleet connected. Reachable without login or a LAN instance — see
-/// docs/specs/APP_STORE_SUBMISSION_READINESS.md for why this screen exists.
+/// real fleet connected. Reachable without login or a LAN instance.
 class DemoFleetScreen extends StatelessWidget {
   const DemoFleetScreen({super.key});
 
